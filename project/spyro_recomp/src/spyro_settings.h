@@ -17,6 +17,25 @@ namespace spyro {
 
 // Menu order (top to bottom); kDefs in spyro_settings.cpp follows it.
 enum SettingId {
+#if defined(__SWITCH__)
+  // The Switch (the user's choice, WORK_LOG 167): the menu shows only the first kMenuRows - VSync,
+  // Bloom, Lock-on camera, FPS counter. The others stay at the Xbox 360's value (value 0), not
+  // shown or saved.
+  kVSync,
+  kBloom,
+  kLockOnCamera,
+  kFpsCounter,  // test 12: 0 = Off, 1 = On - frames a second in the picture's top-left corner (plume)
+  kAchievements,
+  kControls,
+  kResolution,
+  kRenderer,
+  kFrameRate,
+  kDisplayMode,
+  kMotionBlur,
+  kAntiAliasing,
+  kDrawDistance,
+  kOnlineCoop,
+#else
   kAchievements,  // not a setting: a plain "Achievements" row at the top; A opens the list (WORK_LOG 144)
   kControls,      // not a setting: "Customize controls"; A opens the controls screens (spyro_controls, WORK_LOG 150)
   kResolution,
@@ -33,15 +52,25 @@ enum SettingId {
   kDrawDistance,  // 0 = Original, 1 = Max (WORK_LOG 125)
   kLockOnCamera,  // 0 = On (R3 toggles the lock), 1 = Off (R3 goes to the game)
   kOnlineCoop,
+#endif
 };
 
 #if defined(SPYRO_DECK_OPTIONS)
 // Linux / Steam Deck port (WORK_LOG 159): + Aspect ratio; Resolution has 800p (5 values).
 constexpr int kNumSettings = 14;
 constexpr int kMaxValues = 5;
+#elif defined(__SWITCH__)
+constexpr int kNumSettings = 14;  // + FPS counter (test 12)
+constexpr int kMaxValues = 4;
 #else
 constexpr int kNumSettings = 13;
 constexpr int kMaxValues = 4;
+#endif
+// Rows the Recomp Settings menu shows (settings 0 .. kMenuRows - 1).
+#if defined(__SWITCH__)
+constexpr int kMenuRows = 4;
+#else
+constexpr int kMenuRows = kNumSettings;
 #endif
 
 // Rows that are buttons, not settings: just the word (no value, no arrows); A opens a screen.

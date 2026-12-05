@@ -29,6 +29,8 @@ TOOLS/kxe/*.exe
 TOOLS/kxe/*.obj
 # Linux cross-compile scripts (source only; the sysroot / Linux dxc downloads stay out)
 !TOOLS/linux/
+# Switch toolchain file (devkitPro itself is downloaded into TOOLS/devkitpro by fetch-devkitpro.py)
+!TOOLS/switch/
 TOOLS/linux/pkgconfig/*.exe
 TOOLS/linux/pkgconfig/*.obj
 TOOLS/_scripts/*.log

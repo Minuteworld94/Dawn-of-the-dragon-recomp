@@ -15,7 +15,26 @@
 #define FLT_MIN asfloat(0xff7fffff)
 #define FLT_MAX asfloat(0x7f7fffff)
 
-#ifdef __spirv__
+#if defined(SPYRO_DEKO3D)
+
+// [Spyro] the Switch (deko3d, WORK_LOG 167): the constants are plain arrays in uniform buffers -
+// vertex b0, pixel b1, shared b2 (same layout as the D3D12 cbuffers: texture / sampler indices
+// in c0-c15, then the values below), spec constants b3. The generated code names its constants
+// with macros on these arrays. Compiled to SPIR-V, then GLSL for the Switch's shader compiler.
+cbuffer VertexShaderConstantArray : register(b0, space4) { float4 g_VertexShaderConstants[256]; };
+cbuffer PixelShaderConstantArray : register(b1, space4) { float4 g_PixelShaderConstants[224]; };
+cbuffer SharedConstantArray : register(b2, space4) { uint4 g_SharedConstants[19]; };
+cbuffer SpecConstants : register(b3, space4) { uint g_SpecConstantsValue; };
+
+#define g_Booleans                 g_SharedConstants[16].x
+#define g_SwappedTexcoords         g_SharedConstants[16].y
+#define g_HalfPixelOffset          asfloat(g_SharedConstants[16].zw)
+#define g_AlphaThreshold           asfloat(g_SharedConstants[17].x)
+#define g_NdcScale                 asfloat(g_SharedConstants[17].zw)
+#define g_PixelScale               asfloat(g_SharedConstants[18].x)
+#define g_SpecConstants()          g_SpecConstantsValue
+
+#elif defined(__spirv__)
 
 struct PushConstants
 {
@@ -190,7 +209,12 @@ float4 tfetchR11G11B10(uint4 value)
 
 float4 tfetchTexcoord(uint swappedTexcoords, float4 value, uint semanticIndex)
 {
+#if defined(SPYRO_DEKO3D)
+    // [Spyro] 32-bit on the Switch (its shader compiler takes no 64-bit integers); semanticIndex < 16.
+    return (swappedTexcoords & (1u << semanticIndex)) != 0 ? value.yxwz : value;
+#else
     return (swappedTexcoords & (1ull << semanticIndex)) != 0 ? value.yxwz : value;
+#endif
 }
 
 float4 cube(float4 value, inout CubeMapData cubeMapData)

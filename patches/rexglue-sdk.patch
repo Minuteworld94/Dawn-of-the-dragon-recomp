@@ -1,5 +1,5 @@
 diff --git a/include/rex/memory/utils.h b/include/rex/memory/utils.h
-index 0b4708c..13efb94 100644
+index 0b4708c..de12312 100644
 --- a/include/rex/memory/utils.h
 +++ b/include/rex/memory/utils.h
 @@ -103,6 +103,10 @@ bool DeallocFixed(void* base_address, size_t length, DeallocationType deallocati
@@ -13,6 +13,122 @@ index 0b4708c..13efb94 100644
  // Queries a region of pages to get the access rights. This will modify the
  // length parameter to the length of pages with the same consecutive access
  // rights. The length will start from the first byte of the first page of
+@@ -147,6 +151,12 @@ void* MapFileView(FileMappingHandle handle, void* base_address, size_t length, P
+                   size_t file_offset);
+ bool UnmapFileView(FileMappingHandle handle, void* base_address, size_t length);
+ 
++#if REX_PLATFORM_SWITCH
++// [spyro recomp] The reserved 4 GB guest window on the Switch (nullptr if it can't be reserved);
++// committed parts get memory placed in them (project\switch\sdk_platform\memory_switch.cpp).
++void* SwitchGuestWindow();
++#endif
++
+ inline size_t hash_combine(size_t seed) {
+   return seed;
+ }
+diff --git a/include/rex/platform.h b/include/rex/platform.h
+index e90418d..c2a96ac 100644
+--- a/include/rex/platform.h
++++ b/include/rex/platform.h
+@@ -38,9 +38,15 @@
+ #elif defined(__gnu_linux__)
+ #define REX_PLATFORM_GNU_LINUX 1
+ #define REX_PLATFORM_LINUX 1
++#elif defined(__SWITCH__)
++// [spyro recomp] Nintendo Switch homebrew (devkitA64 + libnx, Horizon OS; newlib POSIX subset).
++#define REX_PLATFORM_SWITCH 1
+ #else
+ #error Unsupported target OS.
+ #endif
++#ifndef REX_PLATFORM_SWITCH
++#define REX_PLATFORM_SWITCH 0
++#endif
+ 
+ // Ensure all platform macros are always defined (0 when inactive)
+ // so they can be used in static_assert and regular expressions.
+diff --git a/include/rex/platform/dynlib.h b/include/rex/platform/dynlib.h
+index e3fc40d..4afcbd4 100644
+--- a/include/rex/platform/dynlib.h
++++ b/include/rex/platform/dynlib.h
+@@ -71,6 +71,13 @@ inline constexpr const char* kVulkanLoader = "libvulkan.1.dylib";
+ inline constexpr const char* kRenderDoc = "librenderdoc.dylib";
+ inline constexpr const char* kSpirvToolsSdkPath = "lib/libSPIRV-Tools-shared.dylib";
+ 
++#elif REX_PLATFORM_SWITCH
++
++// [spyro recomp] No dynamic libraries on the Switch: never loaded.
++inline constexpr const char* kVulkanLoader = "";
++inline constexpr const char* kRenderDoc = "";
++inline constexpr const char* kSpirvToolsSdkPath = "";
++
+ #else
+ #error No library names provided for the target platform.
+ #endif
+diff --git a/include/rex/system/xmemory.h b/include/rex/system/xmemory.h
+index 0c39a42..37cd7af 100644
+--- a/include/rex/system/xmemory.h
++++ b/include/rex/system/xmemory.h
+@@ -46,6 +46,19 @@ constexpr u32 PhysicalHostOffset([[maybe_unused]] u32 guest_addr) noexcept {
+ #endif
+ }
+ 
++#if REX_PLATFORM_SWITCH
++/// [spyro recomp] Nintendo Switch (WORK_LOG 166): Horizon cannot map the same memory at two
++/// addresses for us, so physical memory exists once, at the 0xA0000000 view, and the 0xC0000000
++/// (16 MB pages) and 0xE0000000 (4 KB pages, 4 KB further into physical memory) views fold onto
++/// it, as does the 0x7F000000 view (GPU writeback = the first 16 MB of physical memory).
++/// Returns the host offset (from the guest base) of a guest address.
++constexpr u32 SwitchFold(u32 a) noexcept {
++  return a >= 0xC0000000u          ? 0xA0000000u + (a & 0x1FFFFFFFu) + (a >= 0xE0000000u ? 0x1000u : 0u)
++         : (a >> 24) == 0x7Fu      ? 0xA0000000u + (a & 0x00FFFFFFu)
++                                   : a;
++}
++#endif
++
+ }  // namespace rex::memory::detail
+ 
+ namespace rex::memory {
+@@ -55,7 +68,11 @@ namespace rex::memory {
+ /// Same raw arithmetic as recompiled code; no Memory* or heap lookup needed.
+ template <typename T = u8*>
+ inline T GuestPtr(u8* base, u32 guest_address) noexcept {
++#if REX_PLATFORM_SWITCH
++  return reinterpret_cast<T>(base + detail::SwitchFold(guest_address));
++#else
+   return reinterpret_cast<T>(base + guest_address + detail::PhysicalHostOffset(guest_address));
++#endif
+ }
+ 
+ class Memory;
+@@ -385,6 +402,9 @@ class Memory {
+   // Note that the contents at the specified host address are big-endian.
+   template <typename T = uint8_t*>
+   inline T TranslateVirtual(uint32_t guest_address) const {
++#if REX_PLATFORM_SWITCH
++    return reinterpret_cast<T>(virtual_membase_ + memory::detail::SwitchFold(guest_address));
++#endif
+     uint8_t* host_address = virtual_membase_ + guest_address;
+     const auto heap = LookupHeap(guest_address);
+     if (heap) {
+diff --git a/resources/templates/codegen/pch_h.inja b/resources/templates/codegen/pch_h.inja
+index 68274d2..38f4318 100644
+--- a/resources/templates/codegen/pch_h.inja
++++ b/resources/templates/codegen/pch_h.inja
+@@ -126,6 +126,14 @@ extern PPCFuncMapping PPCFuncMappings[];
+ 
+ #if REX_PLATFORM_WIN32 || (REX_PLATFORM_MAC && REX_ARCH_ARM64)
+ #define REX_PHYS_HOST_OFFSET(addr) (((u32)(addr) >= 0xE0000000u) ? 0x1000u : 0u)
++#elif REX_PLATFORM_SWITCH
++// [spyro recomp] Switch: the physical views fold onto 0xA0000000 (rex::memory::detail::SwitchFold).
++#define REX_PHYS_HOST_OFFSET(addr)                                                              \
++  ((int64_t)((u32)(addr) >= 0xC0000000u                                                        \
++                 ? 0xA0000000u + ((u32)(addr) & 0x1FFFFFFFu) + ((u32)(addr) >= 0xE0000000u ? 0x1000u : 0u) \
++             : ((u32)(addr) >> 24) == 0x7Fu ? 0xA0000000u + ((u32)(addr) & 0x00FFFFFFu)        \
++                                            : (u32)(addr)) -                                    \
++   (int64_t)(u32)(addr))
+ #else
+ #define REX_PHYS_HOST_OFFSET(addr) 0u
+ #endif
 diff --git a/resources/templates/init/rexglue_cmake.inja b/resources/templates/init/rexglue_cmake.inja
 index 97796d9..b682f55 100644
 --- a/resources/templates/init/rexglue_cmake.inja
@@ -38,6 +154,128 @@ index 97796d9..b682f55 100644
  
  # Include DLL module shared library targets if codegen has generated them
  if(EXISTS "{{ cmake_var("CMAKE_CURRENT_SOURCE_DIR") }}/{{ entrypoint_out_dir }}/dll_targets.cmake")
+diff --git a/src/core/atomic_posix.cpp b/src/core/atomic_posix.cpp
+index 378aa4b..584e1ec 100644
+--- a/src/core/atomic_posix.cpp
++++ b/src/core/atomic_posix.cpp
+@@ -1,7 +1,7 @@
+ #include <rex/platform.h>
+ #include <rex/thread/atomic.h>
+ 
+-static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC, "This file is POSIX-only");
++static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC || REX_PLATFORM_SWITCH, "This file is POSIX-only");  // [spyro recomp] + Switch
+ 
+ namespace rex::thread {
+ 
+diff --git a/src/core/clock.cpp b/src/core/clock.cpp
+index ae72b7a..41a5e66 100644
+--- a/src/core/clock.cpp
++++ b/src/core/clock.cpp
+@@ -10,6 +10,7 @@
+  */
+ 
+ #include <algorithm>
++#include <atomic>
+ #include <limits>
+ #include <mutex>
+ 
+@@ -42,6 +43,23 @@ uint64_t last_host_tick_count_ = Clock::QueryHostTickCount();
+ // Mutex to ensure last_host_tick_count_ and last_guest_tick_count_ are in sync
+ std::mutex tick_mutex_;
+ 
++#if REX_PLATFORM_SWITCH
++// [spyro recomp] Switch (WORK_LOG 167, test 10): guest clock reads without the mutex. Every read
++// used to take tick_mutex_, and a read that found another thread inside waited in the kernel; the
++// game's main thread spent ~3% of a level frame waiting on a contended mutex (which one is not yet
++// proven). The ratio only changes at start-up (runtime.cpp), so reads use an unchanging base
++// (host tick, guest tick, ratio) published at each ratio change: guest = base guest + (host - base
++// host) * ratio. Old bases are left allocated (three, at start-up).
++struct GuestClockBase {
++  uint64_t host, guest, first, second;
++};
++std::atomic<const GuestClockBase*> guest_clock_base_{nullptr};
++inline uint64_t GuestTicksAt(const GuestClockBase* b, uint64_t host) {
++  uint64_t delta = host > b->host ? host - b->host : 0;
++  return b->guest + delta * b->first / b->second;
++}
++#endif
++
+ void RecomputeGuestTickScalar() {
+   // Create a rational number with numerator (first) and denominator (second)
+   auto frac = std::make_pair(guest_tick_frequency_, Clock::QueryHostTickFrequency());
+@@ -58,6 +76,20 @@ void RecomputeGuestTickScalar() {
+   reduce_fraction(frac);
+ 
+   std::lock_guard<std::mutex> lock(tick_mutex_);
++#if REX_PLATFORM_SWITCH
++  {
++    // Rebase at the current time with the old ratio, so the guest clock never jumps.
++    const uint64_t host = Clock::QueryHostTickCount();
++    uint64_t guest;
++    if (const GuestClockBase* old = guest_clock_base_.load(std::memory_order_acquire)) {
++      guest = GuestTicksAt(old, host);
++    } else {
++      uint64_t delta = host > last_host_tick_count_ ? host - last_host_tick_count_ : 0;
++      guest = last_guest_tick_count_ + delta * guest_tick_ratio_.first / guest_tick_ratio_.second;
++    }
++    guest_clock_base_.store(new GuestClockBase{host, guest, frac.first, frac.second}, std::memory_order_release);
++  }
++#endif
+   guest_tick_ratio_ = frac;
+ }
+ 
+@@ -71,6 +103,12 @@ uint64_t UpdateGuestClock() {
+     return host_tick_count * guest_tick_ratio_.first / guest_tick_ratio_.second;
+   }
+ 
++#if REX_PLATFORM_SWITCH
++  // [spyro recomp] lock-free once the start-up ratio is set (see GuestClockBase).
++  if (const GuestClockBase* b = guest_clock_base_.load(std::memory_order_acquire))
++    return GuestTicksAt(b, host_tick_count);
++#endif
++
+   std::unique_lock<std::mutex> lock(tick_mutex_, std::defer_lock);
+   if (lock.try_lock()) {
+     // Translate host tick count to guest tick count.
+diff --git a/src/core/clock_posix.cpp b/src/core/clock_posix.cpp
+index 00f2382..301dc50 100644
+--- a/src/core/clock_posix.cpp
++++ b/src/core/clock_posix.cpp
+@@ -10,7 +10,7 @@
+ #include <rex/chrono/clock.h>
+ #include <rex/platform.h>
+ 
+-static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC, "This file is POSIX-only");
++static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC || REX_PLATFORM_SWITCH, "This file is POSIX-only");  // [spyro recomp] + Switch
+ 
+ #include <sys/time.h>
+ 
+@@ -25,6 +25,12 @@ uint64_t Clock::host_tick_frequency_platform() {
+   mach_timebase_info_data_t info;
+   mach_timebase_info(&info);
+   return (uint64_t)((1000000000ull * (uint64_t)info.denom) / (uint64_t)info.numer);
++#elif REX_PLATFORM_SWITCH
++  // [spyro recomp] Switch (WORK_LOG 167): host_tick_count_platform() counts nanoseconds, but
++  // libnx's clock_getres reports the hardware timer's step (52 ns, 19.2 MHz) - 1e9 / 52 claimed
++  // 19.2 MHz for a nanosecond count, and the guest clock ran 52x too fast (test 7: the game sped
++  // up once it passed ~15 fps; menus ignored their own 30 fps pacing).
++  return 1000000000ull;
+ #else
+   timespec res;
+   int error = clock_getres(CLOCK_MONOTONIC_RAW, &res);
+diff --git a/src/core/filesystem_posix.cpp b/src/core/filesystem_posix.cpp
+index ef5bdf4..3451774 100644
+--- a/src/core/filesystem_posix.cpp
++++ b/src/core/filesystem_posix.cpp
+@@ -37,7 +37,7 @@
+ 
+ // macOS off_t is 64-bit with no *64 large-file variants; Linux keeps the
+ // explicit *64 forms for legacy 32-bit off_t distributions.
+-#if defined(__APPLE__)
++#if defined(__APPLE__) || defined(__SWITCH__)  // [spyro recomp] newlib: off_t is 64-bit too
+ using rex_off64_t = off_t;
+ #define rex_fseeko64 fseeko
+ #define rex_ftello64 ftello
 diff --git a/src/core/memory_posix.cpp b/src/core/memory_posix.cpp
 index b52bf39..15038b4 100644
 --- a/src/core/memory_posix.cpp
@@ -116,6 +354,377 @@ index 9a668e9..cb870ed 100644
    DWORD new_protect = ToWin32ProtectFlags(access);
  #ifdef REX_BASE_MEMORY_WIN_USE_DESKTOP_FUNCTIONS
    DWORD old_protect = 0;
+diff --git a/src/core/platform/console_posix.cpp b/src/core/platform/console_posix.cpp
+index 669842b..79e2e8c 100644
+--- a/src/core/platform/console_posix.cpp
++++ b/src/core/platform/console_posix.cpp
+@@ -12,7 +12,7 @@
+ #include <rex/platform.h>
+ #include <rex/platform/console.h>
+ 
+-static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC, "This file is POSIX-only");
++static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC || REX_PLATFORM_SWITCH, "This file is POSIX-only");  // [spyro recomp] + Switch
+ 
+ #include <unistd.h>
+ 
+diff --git a/src/core/platform/env_posix.cpp b/src/core/platform/env_posix.cpp
+index fb794b2..0e062ef 100644
+--- a/src/core/platform/env_posix.cpp
++++ b/src/core/platform/env_posix.cpp
+@@ -12,7 +12,7 @@
+ #include <rex/platform.h>
+ #include <rex/platform/env.h>
+ 
+-static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC, "This file is POSIX-only");
++static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC || REX_PLATFORM_SWITCH, "This file is POSIX-only");  // [spyro recomp] + Switch
+ 
+ #include <cstdlib>
+ #include <string>
+diff --git a/src/core/socket_posix.cpp b/src/core/socket_posix.cpp
+index b4b885a..03c1fc6 100644
+--- a/src/core/socket_posix.cpp
++++ b/src/core/socket_posix.cpp
+@@ -1,7 +1,7 @@
+ #include <rex/net/socket.h>
+ #include <rex/platform.h>
+ 
+-static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC, "This file is POSIX-only");
++static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC || REX_PLATFORM_SWITCH, "This file is POSIX-only");  // [spyro recomp] + Switch
+ 
+ #include <sys/ioctl.h>
+ #include <unistd.h>
+diff --git a/src/core/threading_posix.cpp b/src/core/threading_posix.cpp
+index 9ac8d15..0f0ded9 100644
+--- a/src/core/threading_posix.cpp
++++ b/src/core/threading_posix.cpp
+@@ -9,7 +9,7 @@
+ #include <rex/platform.h>
+ #include <rex/thread.h>
+ 
+-static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC, "This file is POSIX-only");
++static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC || REX_PLATFORM_SWITCH, "This file is POSIX-only");
+ 
+ #include <signal.h>
+ 
+@@ -30,11 +30,44 @@ static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC, "This file is POSIX-only")
+ 
+ #include <fcntl.h>
+ #endif
++#if !REX_PLATFORM_SWITCH
+ #include <sys/syscall.h>
++#endif
+ #include <sys/time.h>
+ #include <sys/types.h>
+ #include <unistd.h>
+ 
++#if REX_PLATFORM_SWITCH
++// [spyro recomp] Nintendo Switch (Horizon, libnx; WORK_LOG 166): newlib's pthreads run on libnx
++// threads, but Horizon has no signals, no pthread names / scheduling calls. Thread ids, cores,
++// priorities and pausing other threads go through Horizon's syscalls on the thread's handle.
++#include <algorithm>
++extern "C" {  // libnx's own headers are C (only <switch.h> adds this itself)
++#include <switch/types.h>
++#include <switch/result.h>
++#include <switch/kernel/svc.h>
++#include <switch/kernel/thread.h>
++}
++namespace {
++// The Xbox 360's 6 hardware threads (3 cores x 2) onto the 3 cores a Switch game may use.
++u32 SwitchCoreMask(uint64_t xbox_mask) {
++  u32 mask = 0;
++  for (int i = 0; i < 6; ++i)
++    if (xbox_mask & (uint64_t(1) << i)) mask |= 1u << (i / 2);
++  return mask ? mask : 0x7u;
++}
++s32 SwitchPreferredCore(u32 core_mask) {
++  for (s32 c = 0; c < 3; ++c)
++    if (core_mask & (1u << c)) return c;
++  return 0;
++}
++// Guest priorities (higher = more urgent, about -15..15) onto Horizon's (lower = more urgent;
++// 0x2C is a game's normal priority).
++u32 SwitchPriority(int priority) { return u32(std::clamp(0x2C - priority, 0x1C, 0x3B)); }
++std::atomic<uint32_t> g_switch_next_core{0};
++}  // namespace
++#endif
++
+ #include <rex/assert.h>
+ #include <rex/chrono/chrono_steady_cast.h>
+ #include <rex/logging.h>
+@@ -114,6 +147,10 @@ enum class SignalType {
+   k_Count
+ };
+ 
++#if REX_PLATFORM_SWITCH
++// [spyro recomp] No signals on Horizon: nothing to install.
++void install_signal_handler(SignalType) {}
++#else
+ int GetSystemSignal(SignalType num) {
+ #if defined(__APPLE__)
+   // macOS has no realtime signals (SIGRTMIN..SIGRTMAX); map the runtime's
+@@ -169,6 +206,7 @@ void install_signal_handler(SignalType type) {
+     signal_handler_installed[static_cast<size_t>(type)] = false;
+   }
+ }
++#endif  // !REX_PLATFORM_SWITCH
+ 
+ // TODO(dougvj)
+ void EnableAffinityConfiguration() {}
+@@ -178,6 +216,10 @@ void EnableAffinityConfiguration() {}
+ uint32_t current_thread_system_id() {
+ #if defined(__APPLE__)
+   return static_cast<uint32_t>(pthread_mach_thread_np(pthread_self()));
++#elif REX_PLATFORM_SWITCH
++  u64 id = 0;
++  svcGetThreadId(&id, CUR_THREAD_HANDLE);
++  return static_cast<uint32_t>(id);
+ #else
+   return static_cast<uint32_t>(syscall(SYS_gettid));
+ #endif
+@@ -655,6 +697,9 @@ class PosixCondition<Thread> : public PosixConditionBase {
+       pthread_attr_destroy(&attr);
+       return false;
+     }
++#if REX_PLATFORM_SWITCH
++    switch_priority_ = params.initial_priority;  // applied by the thread itself when it starts
++#else
+     if (params.initial_priority != 0) {
+       sched_param sched{};
+       sched.sched_priority = params.initial_priority + 1;
+@@ -667,6 +712,7 @@ class PosixCondition<Thread> : public PosixConditionBase {
+         return false;
+       }
+     }
++#endif
+     if (pthread_create(&thread_, &attr, ThreadStartRoutine, start_data) != 0) {
+       pthread_attr_destroy(&attr);
+       return false;
+@@ -705,6 +751,9 @@ class PosixCondition<Thread> : public PosixConditionBase {
+     WaitStarted();
+     auto result = std::array<char, 17>{'\0'};
+     std::unique_lock<std::mutex> lock(state_mutex_);
++#if REX_PLATFORM_SWITCH
++    return switch_name_;
++#endif
+     if (state_ != State::kUninitialized && state_ != State::kFinished) {
+ #if REX_PLATFORM_ANDROID
+       // pthread_getname_np was added in API 26 - below that, store the name in
+@@ -718,7 +767,7 @@ class PosixCondition<Thread> : public PosixConditionBase {
+         std::lock_guard<std::mutex> lock(android_pre_api_26_name_mutex_);
+         rex::string::copy_truncating(result.data(), android_pre_api_26_name_, result.size());
+       }
+-#else
++#elif !REX_PLATFORM_SWITCH
+       if (pthread_getname_np(thread_, result.data(), result.size() - 1) != 0) {
+         assert_always();
+       }
+@@ -730,6 +779,9 @@ class PosixCondition<Thread> : public PosixConditionBase {
+   void set_name(const std::string& name) {
+     WaitStarted();
+     std::unique_lock<std::mutex> lock(state_mutex_);
++#if REX_PLATFORM_SWITCH
++    switch_name_ = name;
++#else
+     if (state_ != State::kUninitialized && state_ != State::kFinished) {
+ #if defined(__APPLE__)
+       // macOS pthread_setname_np() only names the calling thread.
+@@ -743,6 +795,7 @@ class PosixCondition<Thread> : public PosixConditionBase {
+       SetAndroidPreApi26Name(name);
+ #endif
+     }
++#endif  // !REX_PLATFORM_SWITCH
+   }
+ 
+ #if REX_PLATFORM_ANDROID
+@@ -758,13 +811,17 @@ class PosixCondition<Thread> : public PosixConditionBase {
+ 
+ #if defined(__APPLE__)
+   uint32_t system_id() const { return static_cast<uint32_t>(pthread_mach_thread_np(thread_)); }
++#elif REX_PLATFORM_SWITCH
++  uint32_t system_id() const { return static_cast<uint32_t>(switch_id_); }
+ #else
+   uint32_t system_id() const { return static_cast<uint32_t>(thread_); }
+ #endif
+ 
+   uint64_t affinity_mask() {
+     WaitStarted();
+-#if defined(__APPLE__)
++#if REX_PLATFORM_SWITCH
++    return switch_affinity_;
++#elif defined(__APPLE__)
+     // macOS doesn't expose Linux-style pthread affinity masks; report every
+     // logical processor as available.
+     auto cpu_count = std::min<uint32_t>(logical_processor_count(), 64);
+@@ -795,7 +852,13 @@ class PosixCondition<Thread> : public PosixConditionBase {
+ 
+   void set_affinity_mask(uint64_t mask) {
+     WaitStarted();
+-#if defined(__APPLE__)
++#if REX_PLATFORM_SWITCH
++    switch_affinity_ = mask;
++    if (switch_handle_ != INVALID_HANDLE) {
++      u32 cores = SwitchCoreMask(mask);
++      svcSetThreadCoreMask(switch_handle_, SwitchPreferredCore(cores), cores);
++    }
++#elif defined(__APPLE__)
+     // macOS doesn't expose Linux-style pthread affinity masks; keep this a
+     // no-op so higher layers can build and run.
+     (void)mask;
+@@ -821,6 +884,9 @@ class PosixCondition<Thread> : public PosixConditionBase {
+ 
+   int priority() {
+     WaitStarted();
++#if REX_PLATFORM_SWITCH
++    return switch_priority_;
++#else
+     int policy;
+     sched_param param{};
+     int ret = pthread_getschedparam(thread_, &policy, &param);
+@@ -829,10 +895,15 @@ class PosixCondition<Thread> : public PosixConditionBase {
+     }
+ 
+     return param.sched_priority;
++#endif
+   }
+ 
+   void set_priority(int new_priority) {
+     WaitStarted();
++#if REX_PLATFORM_SWITCH
++    switch_priority_ = new_priority;
++    if (switch_handle_ != INVALID_HANDLE) svcSetThreadPriority(switch_handle_, SwitchPriority(new_priority));
++#else
+     sched_param param{};
+     param.sched_priority = new_priority;
+     int result = pthread_setschedparam(thread_, SCHED_FIFO, &param);
+@@ -849,6 +920,7 @@ class PosixCondition<Thread> : public PosixConditionBase {
+           break;
+       }
+     }
++#endif
+   }
+ 
+   void QueueUserCallback(std::function<void()> callback) {
+@@ -867,8 +939,10 @@ class PosixCondition<Thread> : public PosixConditionBase {
+       }
+       return;
+     }
+-
+-#if defined(__APPLE__)
++#if REX_PLATFORM_SWITCH
++    // No wakeup signal on Horizon: alertable waits poll the queue.
++    int result = 0;
++#elif defined(__APPLE__)
+     // macOS has no sigqueue/pthread_sigqueue; pthread_kill delivers the signal
+     // without the sigval payload.
+     int result = pthread_kill(thread_, GetSystemSignal(SignalType::kThreadUserCallback));
+@@ -924,8 +998,17 @@ class PosixCondition<Thread> : public PosixConditionBase {
+     --suspend_count_;
+     if (suspend_count_ == 0 && state_ == State::kSuspended) {
+       state_ = State::kRunning;
++#if REX_PLATFORM_SWITCH
++      if (switch_paused_) {  // paused from another thread: let Horizon run it again
++        switch_paused_ = false;
++        svcSetThreadActivity(switch_handle_, ThreadActivity_Runnable);
++      } else {
++        sem_post(suspend_sem_ptr());
++      }
++#else
+       // Async-signal-safe wakeup for WaitSuspended() from signal handler path.
+       sem_post(suspend_sem_ptr());
++#endif
+     }
+     state_signal_.notify_all();
+     return true;
+@@ -951,8 +1034,16 @@ class PosixCondition<Thread> : public PosixConditionBase {
+       return true;
+     }
+ 
++#if REX_PLATFORM_SWITCH
++    // Horizon pauses another thread of the process directly.
++    std::unique_lock<std::mutex> lock(state_mutex_);
++    if (switch_paused_ || switch_handle_ == INVALID_HANDLE) return switch_paused_;
++    switch_paused_ = R_SUCCEEDED(svcSetThreadActivity(switch_handle_, ThreadActivity_Paused));
++    return switch_paused_;
++#else
+     int result = pthread_kill(thread_, GetSystemSignal(SignalType::kThreadSuspend));
+     return result == 0;
++#endif
+   }
+ 
+   void Terminate(int exit_code) {
+@@ -1043,6 +1134,16 @@ class PosixCondition<Thread> : public PosixConditionBase {
+   mutable std::condition_variable state_signal_;
+   std::deque<std::function<void()>> user_callbacks_;
+   std::atomic<bool> has_pending_user_callbacks_{false};
++#if REX_PLATFORM_SWITCH
++ public:  // (also set for the main thread by Thread::GetCurrentThread)
++  // [spyro recomp] Set by the thread itself when it starts (Horizon thread handle and id).
++  Handle switch_handle_ = INVALID_HANDLE;
++  u64 switch_id_ = 0;
++  std::string switch_name_;
++  uint64_t switch_affinity_ = 0x3F;
++  int switch_priority_ = 0;
++  bool switch_paused_ = false;
++#endif
+ #if REX_PLATFORM_ANDROID
+   // Name accessible via name() on Android before API 26 which added
+   // pthread_getname_np.
+@@ -1417,6 +1518,18 @@ void* PosixCondition<Thread>::ThreadStartRoutine(void* parameter) {
+ 
+   current_thread_ = thread;
+   current_thread_condition_ = &thread->handle_;
++#if REX_PLATFORM_SWITCH
++  {
++    // Spread new threads over the 3 game cores (Horizon starts them on core 0); a guest
++    // XSetThreadProcessor later sets the core it asked for.
++    auto& h = thread->handle_;
++    h.switch_handle_ = threadGetCurHandle();
++    svcGetThreadId(&h.switch_id_, CUR_THREAD_HANDLE);
++    s32 core = s32(g_switch_next_core.fetch_add(1) % 3);
++    svcSetThreadCoreMask(CUR_THREAD_HANDLE, core, 0x7u);
++    if (h.switch_priority_ != 0) svcSetThreadPriority(CUR_THREAD_HANDLE, SwitchPriority(h.switch_priority_));
++  }
++#endif
+   {
+     std::unique_lock<std::mutex> lock(thread->handle_.state_mutex_);
+     thread->handle_.state_ = create_suspended ? State::kSuspended : State::kRunning;
+@@ -1489,6 +1602,10 @@ Thread* Thread::GetCurrentThread() {
+ 
+   current_thread_ = new PosixThread(handle);
+   current_thread_condition_ = &current_thread_->condition();
++#if REX_PLATFORM_SWITCH
++  current_thread_->condition().switch_handle_ = threadGetCurHandle();
++  svcGetThreadId(&current_thread_->condition().switch_id_, CUR_THREAD_HANDLE);
++#endif
+   // TODO(bwrsandman): Disabling deleting thread_local current thread to prevent
+   //                   assert in destructor. Since this is thread local, the
+   //                   "memory leaking" is controlled.
+@@ -1509,7 +1626,9 @@ void Thread::Exit(int exit_code) {
+ }
+ 
+ void set_current_thread_name(const std::string_view name) {
+-#if defined(__APPLE__)
++#if REX_PLATFORM_SWITCH
++  (void)name;  // no thread names on Horizon (Thread::set_name keeps its own copy)
++#elif defined(__APPLE__)
+   pthread_setname_np(std::string(name).c_str());
+ #else
+   pthread_setname_np(pthread_self(), std::string(name).c_str());
+@@ -1521,6 +1640,7 @@ void set_current_thread_name(const std::string_view name) {
+ #endif
+ }
+ 
++#if !REX_PLATFORM_SWITCH
+ static void signal_handler(int signal, siginfo_t* /*info*/, void* /*context*/) {
+   switch (GetSystemSignalType(signal)) {
+     case SignalType::kThreadSuspend: {
+@@ -1542,5 +1662,6 @@ static void signal_handler(int signal, siginfo_t* /*info*/, void* /*context*/) {
+       assert_always();
+   }
+ }
++#endif  // !REX_PLATFORM_SWITCH
+ 
+ }  // namespace rex::thread
 diff --git a/src/graphics/graphics_system.cpp b/src/graphics/graphics_system.cpp
 index 8f2fcb0..42963e5 100644
 --- a/src/graphics/graphics_system.cpp
@@ -134,6 +743,282 @@ index 8f2fcb0..42963e5 100644
  
    // Register GPU MMIO handlers
    // GPU registers are at 0x7FC80000-0x7FCFFFFF
+diff --git a/src/input/input_system.cpp b/src/input/input_system.cpp
+index 40740ee..011513f 100644
+--- a/src/input/input_system.cpp
++++ b/src/input/input_system.cpp
+@@ -10,6 +10,8 @@
+  */
+ 
+ #include <algorithm>
++#include <atomic>
++#include <chrono>
+ #include <cmath>
+ #include <cstring>
+ 
+@@ -18,11 +20,18 @@
+ #include <rex/input/flags.h>
+ #include <rex/input/input_driver.h>
+ #include <rex/input/input_system.h>
+-#include <rex/input/mnk/mnk_input_driver.h>
+ #include <rex/input/nop/nop_input_driver.h>
+-#include <rex/input/sdl/sdl_input_driver.h>
+ #include <rex/input/state_merge.h>
++#if !REX_PLATFORM_SWITCH
++#include <rex/input/mnk/mnk_input_driver.h>
++#include <rex/input/sdl/sdl_input_driver.h>
+ #include <rex/input/xinput/xinput_input_driver.h>
++#else
++namespace rex::input {
++// [spyro recomp] Joy-Con / Pro Controller through libnx (project\switch\sdk_platform).
++std::unique_ptr<InputDriver> CreateSwitchInputDriver(uint8_t index);
++}  // namespace rex::input
++#endif
+ #include <rex/logging.h>
+ #include <rex/system/kernel_state.h>
+ 
+@@ -93,6 +102,20 @@ void InputSystem::SetDeviceAssignment(std::unique_ptr<DeviceAssignment> assignme
+ }
+ 
+ void InputSystem::RefreshDevices() {
++#if REX_PLATFORM_SWITCH
++  // [spyro recomp] Switch (WORK_LOG 167, test 11): at most twice a second. It ran on every input
++  // call (several a frame) and its vectors were a share of the game thread's memory allocations,
++  // whose lock other threads were holding (the profile's biggest wait). A pad plugged in or out is
++  // noticed within half a second.
++  {
++    static std::atomic<int64_t> s_last_ms{INT64_MIN / 2};
++    const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
++                               std::chrono::steady_clock::now().time_since_epoch())
++                               .count();
++    if (!devices_.empty() && now_ms - s_last_ms.load(std::memory_order_relaxed) < 500) return;
++    s_last_ms.store(now_ms, std::memory_order_relaxed);
++  }
++#endif
+   std::vector<DeviceInfo> seen;
+   std::vector<InputDriver*> owners;
+   std::vector<DeviceInfo> enumerated;
+@@ -492,6 +515,11 @@ std::unique_ptr<InputSystem> CreateDefaultInputSystem(bool tool_mode) {
+   auto input = std::make_unique<InputSystem>(nullptr);
+ 
+   if (!tool_mode) {
++#if REX_PLATFORM_SWITCH
++    if (auto pad = CreateSwitchInputDriver(0); pad && pad->Setup() == X_STATUS_SUCCESS) {
++      input->AddDriver(std::move(pad));
++    }
++#else
+ #if REX_PLATFORM_WIN32
+     if (REXCVAR_GET(input_backend) == "xinput") {
+       auto xinput_driver = std::make_unique<xinput::XinputInputDriver>(nullptr, 0);
+@@ -513,6 +541,7 @@ std::unique_ptr<InputSystem> CreateDefaultInputSystem(bool tool_mode) {
+     if (mnk_driver->Setup() == X_STATUS_SUCCESS) {
+       input->AddDriver(std::move(mnk_driver));
+     }
++#endif  // !REX_PLATFORM_SWITCH
+   }
+ 
+   // NOP driver (primary in tool mode, fallback otherwise)
+diff --git a/src/kernel/xam/xam_ui.cpp b/src/kernel/xam/xam_ui.cpp
+index e38cd25..62358eb 100644
+--- a/src/kernel/xam/xam_ui.cpp
++++ b/src/kernel/xam/xam_ui.cpp
+@@ -15,7 +15,11 @@
+ #include <rex/system/flags.h>
+ #include <rex/system/kernel_state.h>
+ 
++// [spyro recomp] Switch (WORK_LOG 166): no ImGui overlay there - every dialog takes its headless
++// answer (the default button, the default text, the hard drive).
++#if !REX_PLATFORM_SWITCH
+ #include <imgui.h>
++#endif
+ 
+ REXCVAR_DEFINE_BOOL(headless, false, "Kernel",
+                     "Don't display any UI, using defaults for prompts as needed");
+@@ -25,10 +29,12 @@ REXCVAR_DEFINE_BOOL(headless, false, "Kernel",
+ #include <rex/types.h>
+ #include <rex/system/xtypes.h>
+ #include <rex/thread.h>
++#if !REX_PLATFORM_SWITCH
+ #include <rex/ui/imgui_dialog.h>
+ #include <rex/ui/imgui_drawer.h>
+ #include <rex/ui/window.h>
+ #include <rex/ui/windowed_app_context.h>
++#endif
+ 
+ namespace rex {
+ namespace kernel {
+@@ -55,6 +61,7 @@ using namespace rex::system;
+ 
+ extern std::atomic<int> xam_dialogs_shown_;
+ 
++#if !REX_PLATFORM_SWITCH
+ namespace {
+ 
+ // Holds guest input for as long as a dialog is on screen, so the title does
+@@ -188,6 +195,7 @@ X_RESULT xeXamDispatchDialogEx(T* dialog,
+     return X_ERROR_IO_PENDING;
+   }
+ }
++#endif  // !REX_PLATFORM_SWITCH
+ 
+ X_RESULT xeXamDispatchHeadless(std::function<X_RESULT()> run_callback, uint32_t overlapped) {
+   auto pre = []() {
+@@ -240,6 +248,7 @@ u32 XamIsUIActive_entry() {
+   return xeXamIsUIActive();
+ }
+ 
++#if !REX_PLATFORM_SWITCH
+ class MessageBoxDialog : public XamDialog {
+  public:
+   MessageBoxDialog(rex::ui::ImGuiDrawer* imgui_drawer, std::string title, std::string description,
+@@ -295,6 +304,7 @@ class MessageBoxDialog : public XamDialog {
+   uint32_t default_button_ = 0;
+   uint32_t chosen_button_ = 0;
+ };
++#endif  // !REX_PLATFORM_SWITCH
+ 
+ // https://www.se7ensins.com/forums/threads/working-xshowmessageboxui.844116/
+ u32 XamShowMessageBoxUI_entry(u32 user_index, mapped_wstring title_ptr, mapped_wstring text_ptr,
+@@ -326,14 +336,16 @@ u32 XamShowMessageBoxUI_entry(u32 user_index, mapped_wstring title_ptr, mapped_w
+   }
+ 
+   X_RESULT result;
+-  if (REXCVAR_GET(headless)) {
++  if (REX_PLATFORM_SWITCH || REXCVAR_GET(headless)) {
+     // Auto-pick the focused button.
+     auto run = [result_ptr, active_button]() -> X_RESULT {
+       *result_ptr = static_cast<uint32_t>(active_button);
+       return X_ERROR_SUCCESS;
+     };
+     result = xeXamDispatchHeadless(run, overlapped.guest_address());
+-  } else {
++  }
++#if !REX_PLATFORM_SWITCH
++  else {
+     // TODO(benvanik): setup icon states.
+     switch (flags & 0xF) {
+       case 0:
+@@ -368,9 +380,11 @@ u32 XamShowMessageBoxUI_entry(u32 user_index, mapped_wstring title_ptr, mapped_w
+       result = xeXamDispatchHeadless(run, overlapped.guest_address());
+     }
+   }
++#endif  // !REX_PLATFORM_SWITCH
+   return result;
+ }
+ 
++#if !REX_PLATFORM_SWITCH
+ class KeyboardInputDialog : public XamDialog {
+  public:
+   KeyboardInputDialog(rex::ui::ImGuiDrawer* imgui_drawer, std::string title,
+@@ -448,6 +462,7 @@ class KeyboardInputDialog : public XamDialog {
+   std::string text_ = "";
+   bool cancelled_ = true;
+ };
++#endif  // !REX_PLATFORM_SWITCH
+ 
+ // https://www.se7ensins.com/forums/threads/release-how-to-use-xshowkeyboardui-release.906568/
+ u32 XamShowKeyboardUI_entry(u32 user_index, u32 flags, mapped_wstring default_text,
+@@ -466,7 +481,7 @@ u32 XamShowKeyboardUI_entry(u32 user_index, u32 flags, mapped_wstring default_te
+   auto buffer_size = static_cast<size_t>(buffer_length) * 2;
+ 
+   X_RESULT result;
+-  if (REXCVAR_GET(headless)) {
++  if (REX_PLATFORM_SWITCH || REXCVAR_GET(headless)) {
+     auto run = [default_text, buffer, buffer_length, buffer_size]() -> X_RESULT {
+       // Redirect default_text back into the buffer.
+       if (!default_text) {
+@@ -477,7 +492,9 @@ u32 XamShowKeyboardUI_entry(u32 user_index, u32 flags, mapped_wstring default_te
+       return X_ERROR_SUCCESS;
+     };
+     result = xeXamDispatchHeadless(run, overlapped.guest_address());
+-  } else {
++  }
++#if !REX_PLATFORM_SWITCH
++  else {
+     auto close = [buffer, buffer_length](KeyboardInputDialog* dialog, uint32_t& extended_error,
+                                          uint32_t& length) -> X_RESULT {
+       if (dialog->cancelled()) {
+@@ -529,6 +546,7 @@ u32 XamShowKeyboardUI_entry(u32 user_index, u32 flags, mapped_wstring default_te
+       result = xeXamDispatchHeadless(run, overlapped.guest_address());
+     }
+   }
++#endif  // !REX_PLATFORM_SWITCH
+   return result;
+ }
+ 
+@@ -552,6 +570,7 @@ void XamShowDirtyDiscErrorUI_entry(u32 user_index) {
+   REXKRNL_ERROR("XamShowDirtyDiscErrorUI called! user_index={}", uint32_t(user_index));
+   REXKRNL_ERROR("This indicates a disc/file read error - check that all game files exist");
+ 
++#if !REX_PLATFORM_SWITCH
+   const Runtime* emulator = REX_KERNEL_STATE()->emulator();
+   ui::ImGuiDrawer* imgui_drawer = emulator->imgui_drawer();
+   if (imgui_drawer) {
+@@ -561,7 +580,9 @@ void XamShowDirtyDiscErrorUI_entry(u32 user_index) {
+                              "likely caused by bad or unimplemented file IO calls.",
+                              {"OK"}, 0),
+         [](MessageBoxDialog*) -> X_RESULT { return X_ERROR_SUCCESS; }, 0);
+-  } else {
++  } else
++#endif
++  {
+     // No UI available - log prominently and pause to let user see the error
+     REXKRNL_ERROR("===========================================");
+     REXKRNL_ERROR("FATAL: Disc Read Error (no UI to display)");
+diff --git a/src/system/xmemory.cpp b/src/system/xmemory.cpp
+index 76cc877..28da854 100644
+--- a/src/system/xmemory.cpp
++++ b/src/system/xmemory.cpp
+@@ -148,7 +148,16 @@ bool Memory::Initialize() {
+     return false;
+   }
+ 
+-#if REX_PLATFORM_MAC
++#if REX_PLATFORM_SWITCH
++  // [spyro recomp] Switch: one reserved 4 GB window; memory is placed into it when committed
++  // (project\switch\sdk_platform\memory_switch.cpp). The physical views are folded onto the
++  // 0xA0000000 one (detail::SwitchFold), so no other views exist.
++  mapping_base_ = static_cast<uint8_t*>(rex::memory::SwitchGuestWindow());
++  if (!mapping_base_) {
++    REXSYS_ERROR("Unable to reserve the 4 GB guest window.");
++    return false;
++  }
++#elif REX_PLATFORM_MAC
+   // On macOS, reserve a contiguous host range first, then carve guest views
+   // into it with MAP_SHARED|MAP_FIXED so all views share the same backing fd.
+   if (MapViewsMac()) {
+@@ -175,7 +184,11 @@ bool Memory::Initialize() {
+   }
+ #endif
+   virtual_membase_ = mapping_base_;
++#if REX_PLATFORM_SWITCH
++  physical_membase_ = mapping_base_ + 0xA0000000ull;  // [spyro recomp] the one physical copy
++#else
+   physical_membase_ = mapping_base_ + 0x100000000ull;
++#endif
+ 
+   REXSYS_INFO("Guest memory arena mapped: virtual base 0x{:016X}, physical base 0x{:016X}",
+               reinterpret_cast<uintptr_t>(virtual_membase_),
+@@ -196,10 +209,19 @@ bool Memory::Initialize() {
+                              0x20000000, 4096);
+   heaps_.vA0000000.Initialize(this, virtual_membase_, memory::HeapType::kGuestPhysical, 0xA0000000,
+                               0x20000000, 64 * 1024, &heaps_.physical);
++#if REX_PLATFORM_SWITCH
++  // [spyro recomp] Folded onto 0xA0000000 (detail::SwitchFold) through their base pointers.
++  heaps_.vC0000000.Initialize(this, virtual_membase_ - 0x20000000, memory::HeapType::kGuestPhysical,
++                              0xC0000000, 0x20000000, 16 * 1024 * 1024, &heaps_.physical);
++  heaps_.vE0000000.Initialize(this, virtual_membase_ - 0x40000000 + 0x1000,
++                              memory::HeapType::kGuestPhysical, 0xE0000000, 0x1FD00000, 4096,
++                              &heaps_.physical);
++#else
+   heaps_.vC0000000.Initialize(this, virtual_membase_, memory::HeapType::kGuestPhysical, 0xC0000000,
+                               0x20000000, 16 * 1024 * 1024, &heaps_.physical);
+   heaps_.vE0000000.Initialize(this, virtual_membase_, memory::HeapType::kGuestPhysical, 0xE0000000,
+                               0x1FD00000, 4096, &heaps_.physical);
++#endif
+ 
+   // Protect the first and last 64kb of memory.
+   heaps_.v00000000.AllocFixed(0x00000000, 0x10000, 0x10000,
 diff --git a/src/ui/d3d12/d3d12_presenter.cpp b/src/ui/d3d12/d3d12_presenter.cpp
 index 306118e..492d8a9 100644
 --- a/src/ui/d3d12/d3d12_presenter.cpp

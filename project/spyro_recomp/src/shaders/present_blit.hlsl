@@ -17,7 +17,13 @@ struct BlitConstants
     float DotRadius;
     float Aspect;
 };
+#ifdef SPYRO_DEKO3D
+// The Switch (WORK_LOG 167): no push constants - the same scalars in uniform buffer 3, which the
+// renderer fills inline in the command list (dkCmdPushConstants).
+ConstantBuffer<BlitConstants> g_Blit : register(b3, space4);
+#else
 [[vk::push_constant]] BlitConstants g_Blit;
+#endif
 #define g_Texture g_Blit.Texture
 #define g_Dot float2(g_Blit.DotX, g_Blit.DotY)
 #define g_DotRadius g_Blit.DotRadius

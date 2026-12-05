@@ -11,8 +11,10 @@ DxcCompiler::~DxcCompiler()
     dxcCompiler->Release();
 }
 
-IDxcBlob* DxcCompiler::compile(const std::string& shaderSource, bool compilePixelShader, bool compileLibrary, bool compileSpirv)
+IDxcBlob* DxcCompiler::compile(const std::string& shaderSource, bool compilePixelShader, bool compileLibrary, bool compileSpirv, bool deko3d)
 {
+    if (deko3d)
+        compileSpirv = true;  // [Spyro] the Switch variant (SPYRO_DEKO3D) goes through SPIR-V to GLSL
     DxcBuffer source{};
     source.Ptr = shaderSource.c_str();
     source.Size = shaderSource.size();
@@ -45,6 +47,12 @@ IDxcBlob* DxcCompiler::compile(const std::string& shaderSource, bool compilePixe
 
         if (!compilePixelShader)
             args[argCount++] = L"-fvk-invert-y";
+
+        if (deko3d)
+        {
+            args[argCount++] = L"-DSPYRO_DEKO3D";
+            args[argCount++] = L"-Wno-ignored-attributes";
+        }
     }
     else
     {

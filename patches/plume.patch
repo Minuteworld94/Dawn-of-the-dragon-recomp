@@ -14,3 +14,17 @@ index b15a280..9ae4167 100644
          resourceDesc.SampleDesc.Count = desc.multisampling.sampleCount;
          resourceDesc.Layout = toD3D12(desc.textureArrangement);
          resourceDesc.Flags |= renderTarget ? D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET : D3D12_RESOURCE_FLAG_NONE;
+diff --git a/plume_render_interface_types.h b/plume_render_interface_types.h
+index ad63e0e..da47e3a 100644
+--- a/plume_render_interface_types.h
++++ b/plume_render_interface_types.h
+@@ -43,6 +43,9 @@ namespace plume {
+ #if defined(_WIN32)
+     // Native HWND handle to the target window.
+     typedef HWND RenderWindow;
++#elif defined(__SWITCH__)
++    // [Spyro] Nintendo Switch (deko3d backend, project\switch\game\source\plume_deko3d.cpp): NWindow*.
++    typedef void *RenderWindow;
+ #elif defined(__ANDROID__)
+     typedef ANativeWindow* RenderWindow;
+ #elif defined(PLUME_SDL_VULKAN_ENABLED)

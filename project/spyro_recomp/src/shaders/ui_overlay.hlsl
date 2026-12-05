@@ -16,7 +16,12 @@ struct UiConstants
     float InvHalfX, InvHalfY;
     float Unused;
 };
+#ifdef SPYRO_DEKO3D
+// The Switch (WORK_LOG 167): no push constants - uniform buffer 3, filled inline (dkCmdPushConstants).
+ConstantBuffer<UiConstants> g_Ui : register(b3, space4);
+#else
 [[vk::push_constant]] UiConstants g_Ui;
+#endif
 #define g_Texture g_Ui.Texture
 #define g_InvHalfSize float2(g_Ui.InvHalfX, g_Ui.InvHalfY)
 #else

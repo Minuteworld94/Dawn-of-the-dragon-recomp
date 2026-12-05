@@ -13,6 +13,9 @@ are in the `licenses` folder of each release and in the projects' own repositori
 | [DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler) (`dxcompiler.dll`, `dxil.dll`, v1.9.2609) | compiling translated shaders, at build time and in the game for shaders missing from the cache | LLVM Release License (dxcompiler) / Microsoft (dxil) |
 | [stb_truetype](https://github.com/nothings/stb) (the copy bundled with Dear ImGui, `imstb_truetype.h`) and [stb_image](https://github.com/nothings/stb) | achievements overlay: font rasterising (Segoe UI, read from Windows - no font is shipped) and decoding the achievement icons from the player's own game | MIT or public domain (author's choice) |
 | Microsoft Visual C++ runtime (`msvcp140*.dll`, `vcruntime140*.dll`) | C++ runtime shipped next to the game | Microsoft Visual Studio redistributable terms |
+| [libnx](https://github.com/switchbrew/libnx) | Nintendo Switch build: the homebrew system library | ISC |
+| [deko3d](https://github.com/devkitPro/deko3d) | Nintendo Switch build: the GPU API plume's Switch backend (`plume_deko3d.cpp`) draws with | zlib |
+| [devkitA64](https://devkitpro.org) (GCC, newlib) | Nintendo Switch build: compiler and C / C++ runtime, linked into `spyronx.nro` | libstdc++ / libgcc: GPL 3 with the GCC Runtime Library Exception; newlib: BSD-style |
 
 *The Legend of Spyro: Dawn of the Dragon* is © Activision. No part of the game is included in
 this repository.

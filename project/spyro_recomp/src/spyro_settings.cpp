@@ -15,6 +15,29 @@
 namespace spyro {
 namespace {
 
+#if defined(__SWITCH__)
+// The Switch port (WORK_LOG 167): the game as it came on the Xbox 360 - 720p, 30 FPS, no MSAA,
+// the original effects and draw distance. The menu shows only VSync, Bloom, the Lock-on camera and
+// the FPS counter (the first kMenuRows, the user's choice); the rest are fixed at value 0 = the
+// 360's, which is what the code reading them expects. Order = spyro_settings.h's Switch SettingId
+// order.
+const SettingDef kDefs[kNumSettings] = {
+    {"vsync", u"VSync", {u"On", u"Off"}, 2, 0},
+    {"bloom", u"Bloom", {u"Original", u"Off"}, 2, 0},
+    {"lockon_camera", u"Lock-on camera", {u"On", u"Off"}, 2, 0},
+    {"fps_counter", u"FPS counter", {u"Off", u"On"}, 2, 0},  // test 12: drawn by plume_renderer.cpp
+    {"achievements", u"Achievements", {u""}, 1, 0},
+    {"controls", u"Customize controls", {u""}, 1, 0},
+    {"resolution", u"Resolution", {u"720p"}, 1, 0},
+    {"renderer", u"Renderer", {u"plume - deko3d"}, 1, 0},
+    {"frame_rate", u"Frame rate", {u"30 FPS"}, 1, 0},
+    {"display_mode", u"Display mode", {u"Full screen"}, 1, 0},
+    {"motion_blur", u"Motion blur", {u"On"}, 1, 0},
+    {"msaa", u"Anti-aliasing", {u"Off"}, 1, 0},
+    {"draw_distance", u"Draw distance", {u"Original"}, 1, 0},
+    {"online_coop", u"Online co-op", {u"Off"}, 1, 0},
+};
+#else
 const SettingDef kDefs[kNumSettings] = {
     // A button row, not a setting: just the word, no value, no arrows (spyro_hooks.cpp); A opens
     // the achievements list. Never written to the settings file.
@@ -55,6 +78,7 @@ const SettingDef kDefs[kNumSettings] = {
     {"lockon_camera", u"Lock-on camera", {u"On", u"Off"}, 2, 0},  // spyro_lockon.cpp
     {"online_coop", u"Online co-op", {u"Off", u"On - soon"}, 2, 0},
 };
+#endif
 
 // The player's settings; test runs point env SPYRO_SETTINGS_FILE at their own copy so they
 // never change the player's file (WORK_LOG 106).
@@ -91,6 +115,15 @@ std::string Trim(const std::string& s) {
 
 // One line of explanation per setting for the file (the menu itself has no room for it).
 const char* Help(int id) {
+#if defined(__SWITCH__)
+  switch (id) {
+    case kVSync: return "Waits for the screen's refresh: no tearing.";
+    case kBloom: return "The glow around bright things.";
+    case kLockOnCamera: return "R3 locks the camera onto the nearest enemy.";
+    case kFpsCounter: return "Frames per second in the top-left corner of the picture.";
+    default: return "Fixed on the Switch: the game as it came on the Xbox 360.";
+  }
+#endif
   switch (id) {
     case kResolution: return "The size the game is drawn at (the original is 720p). Higher = sharper and slower.";
 #if defined(SPYRO_DECK_OPTIONS)
@@ -128,7 +161,7 @@ void Save() {
          "# game can freeze the game.\n";
 #endif
   out << "\n[Recomp Settings]\n";
-  for (int i = 0; i < kNumSettings; ++i) {
+  for (int i = 0; i < kMenuRows; ++i) {  // the Switch: only the three it shows
     if (IsButtonRow(i)) continue;
     const SettingDef& d = kDefs[i];
     std::string choices;
@@ -148,7 +181,7 @@ void Load() {
     if (line.empty() || line[0] == '#' || line[0] == ';' || line[0] == '[' || eq == std::string::npos) continue;
     std::string key = Squash(line.substr(0, eq)), value = Trim(line.substr(eq + 1));
     if (auto c = value.find_first_of("#;"); c != std::string::npos) value = Trim(value.substr(0, c));
-    for (int i = 0; i < kNumSettings; ++i) {
+    for (int i = 0; i < kMenuRows; ++i) {  // the Switch: hidden ones keep the 360's value
       // The file's key ("msaa") or the menu's name for it ("Anti-aliasing").
       if (IsButtonRow(i) || (key != Squash(kDefs[i].key) && key != Squash(Ascii(kDefs[i].name)))) continue;
       int found = -1;
@@ -241,12 +274,18 @@ bool MotionBlurEnabled() { return g_values[kMotionBlur] == 0; }
 bool PlumeActive() { return g_plume; }
 
 float ResolutionScale() {
+#if defined(__SWITCH__)
+  // Switch: 720p, as the 360 drew it. No Resolution setting on the Switch. (Test 10 tried 480p at
+  // the user's request - no faster, the game is CPU-bound; back to 720p in test 11, WORK_LOG 167.)
+  return 1.0f;
+#else
 #if defined(SPYRO_DECK_OPTIONS)
   static const float kScales[] = {1.0f, 800.0f / 720.0f, 1.5f, 2.0f, 3.0f};  // 720p, 800p, 1080p, 1440p, 4K
 #else
   static const float kScales[] = {1.0f, 1.5f, 2.0f, 3.0f};  // 720p, 1080p, 1440p, 4K
 #endif
   return kScales[g_values[kResolution]];
+#endif
 }
 
 float PictureAspect() {
@@ -285,6 +324,8 @@ void OnPreSetup(rex::RuntimeConfig& config) {
     REXLOG_INFO("[spyro/settings] renderer: plume{} (no Xenos GPU emulation)",
 #if defined(_WIN32)
                 ""
+#elif defined(__SWITCH__)
+                " on deko3d"
 #else
                 " on Vulkan"
 #endif

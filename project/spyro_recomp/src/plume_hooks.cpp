@@ -11,6 +11,9 @@
 
 #include <rex/logging.h>
 #include <rex/ppc.h>
+#if defined(__SWITCH__)
+#include <rex/system/xmemory.h>  // rex::memory::GuestPtr
+#endif
 
 #include <algorithm>
 #include <array>
@@ -52,14 +55,25 @@ REX_EXTERN(__imp__sub_82424710);
 
 namespace {
 
+// Host address of a guest address. The D3D objects point into physical memory through every view
+// (0xA0000000 / 0xC0000000 / 0xE0000000); on the Switch those views are one copy reached through
+// the SDK's translation (rex::memory::GuestPtr, WORK_LOG 166). Elsewhere base + a, as always.
+inline const uint8_t* G(const uint8_t* base, uint32_t a) {
+#if defined(__SWITCH__)
+  return rex::memory::GuestPtr(const_cast<uint8_t*>(base), a);
+#else
+  return base + a;
+#endif
+}
+
 uint32_t Load32(const uint8_t* base, uint32_t a) {
   uint32_t v;
-  std::memcpy(&v, base + a, 4);
+  std::memcpy(&v, G(base, a), 4);
   return __builtin_bswap32(v);
 }
 void Store32(uint8_t* base, uint32_t a, uint32_t v) {
   v = __builtin_bswap32(v);
-  std::memcpy(base + a, &v, 4);
+  std::memcpy(const_cast<uint8_t*>(G(base, a)), &v, 4);
 }
 
 std::string HexWords(const uint8_t* base, uint32_t a, int n) {
@@ -182,15 +196,19 @@ static uint64_t DumpShader(const uint8_t* base, uint32_t container, const char* 
   if ((!spyro::PlumeActive() && !s_env) || !container) return 0;
   uint32_t total = Load32(base, container + 4) + Load32(base, container + 8);
   if (total == 0 || total > (4u << 20)) return 0;
+  const uint8_t* data = G(base, container);
   uint64_t h = 1469598103934665603ull;  // FNV-1a
-  for (uint32_t i = 0; i < total; ++i) h = (h ^ base[container + i]) * 1099511628211ull;
+  for (uint32_t i = 0; i < total; ++i) h = (h ^ data[i]) * 1099511628211ull;
+#if defined(__SWITCH__)
+  return h;  // no shader capture on the Switch (the PC builds collect them)
+#endif
   char name[96];
   std::snprintf(name, sizeof(name), "shaders/%s_%016llX.bin", kind, static_cast<unsigned long long>(h));
   std::error_code ec;
   std::filesystem::create_directories("shaders", ec);
   if (std::filesystem::exists(name, ec)) return h;
   if (FILE* f = std::fopen(name, "wb")) {
-    std::fwrite(base + container, 1, total, f);
+    std::fwrite(data, 1, total, f);
     std::fclose(f);
     static int s_count = 0;
     if (++s_count <= 8 || s_count % 50 == 0)
@@ -224,14 +242,14 @@ REX_FUNC(sub_82428768) {
   uint64_t hash = DumpShader(base, container, "shaderA");
   __imp__sub_82428768(ctx, base);
   if (spyro::PlumeActive() && hash && ctx.r3.u32)
-    spyro::plume_renderer::RegisterShader(ctx.r3.u32, hash, true, {}, base + container, ContainerSize(base, container));
+    spyro::plume_renderer::RegisterShader(ctx.r3.u32, hash, true, {}, G(base, container), ContainerSize(base, container));
 }
 REX_FUNC(sub_82428878) {
   uint32_t container = ctx.r3.u32;
   uint64_t hash = DumpShader(base, container, "shaderB");
   __imp__sub_82428878(ctx, base);
   if (spyro::PlumeActive() && hash && ctx.r3.u32)
-    spyro::plume_renderer::RegisterShader(ctx.r3.u32, hash, false, VertexInputs(base, container), base + container,
+    spyro::plume_renderer::RegisterShader(ctx.r3.u32, hash, false, VertexInputs(base, container), G(base, container),
                                           ContainerSize(base, container));
 }
 

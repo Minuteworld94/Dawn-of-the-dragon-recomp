@@ -2940,3 +2940,650 @@ NEXT STEPS (in order):
      section, layout rows. make-ship.ps1: TOOLS\linux scripts (not pkg-config.exe), make-ship-linux.ps1,
      package_tar.py into the repo; gitignore lets TOOLS/linux/ in (not *.exe / *.obj). Windows build NOT
      re-released (only change for Windows players later: the readable recomp_settings.ini).
+     PUSHED (user: "ship it to the github"): commit b82c95c on main (Minuteworld94 noreply, 42 files: Linux
+     port sources, TOOLS/linux scripts, make-ship-linux.ps1 / package_tar.py, templates, SDK patch, docs).
+     NOTE: the commit subject starts with an invisible BOM (commit message file written with PowerShell 5.1
+     Set-Content -Encoding utf8) - not force-pushed away; next time write the message with
+     [IO.File]::WriteAllText (no BOM). Release page pre-filled (ship\RELEASE_LINK.txt: tag
+     v0.2.6-prealpha-linux, target main, title "Pre-alpha 2.6 Linux - the (experimental) Linux / Steam Deck
+     update", prerelease, body = ship\release-linux\RELEASE_NOTES.md) and opened, Explorer at the tar.gz: the user
+     attaches SpyroRecomp-v0.2.6-prealpha-linux.tar.gz and publishes. NOT YET CONFIRMED PUBLISHED.
+     PUBLISHED (checked via the GitHub API): release "Pre-alpha 2.6 Linux - the (experimental) Linux / Steam Deck
+     update", tag v0.2.6-prealpha-linux, prerelease, 2026-11-25T00:23:42Z, target main. Assets:
+     SpyroRecomp-v0.2.6-prealpha-linux.tar.gz (49,948,984 bytes = our file) and, added by the user,
+     SpyroRecomp-v0.2.5-prealpha-hotfix.zip (the current Windows build, for Windows players on the same page).
+[165] 2026-12-03  SWITCH PORT STARTED - PHASE 1 (toolchain + probe). User: "lets start work on a switch port. lay out
+     everything for me" -> it is a SWITCH 1: "the original switch unpatched. rcm jig method. i do not have sysclock
+     installed and i have well over 7 gigs. start phase one. nothing you download leaves the tools folder". TV 720p.
+     PLAN (as laid out to the user): carries over = the recompiled game code (uses simde for vectors -> NEON on ARM;
+     only plume_renderer.cpp has 35 lines of raw SSE), our features; new = guest memory layout on Horizon, a
+     deko3d backend for plume (shaders converted on the PC: HLSL -> SPIR-V -> GLSL -> uam DKSH; fixed texture slots
+     instead of bindless; constants as UBOs instead of buffer device addresses), input / audio (devkitPro's SDL3
+     port is WIP on a switch-sdl-3.4 branch; SDL2 is packaged), packaging (.nro, game files on SD: 6.7 GB, largest
+     file 227 MB -> FAT32 OK). Risks: CPU speed first (A57 x4 @ 1.02 GHz, ~1.785 boost / sys-clk), then memory
+     (title takeover needed: the Album applet gets ~400 MB), then the amount of graphics work. Phases: 1 toolchain +
+     probe, 2 speed check without graphics (go / no-go), 3 graphics, 4 polish. No Xbox 360 recomp on Switch found.
+     TOOLCHAIN (all in TOOLS): TOOLS\_scripts\fetch-devkitpro.py (reads devkitPro's pacman lists dkp-libs /
+     dkp-windows from pkg.devkitpro.org, resolves dependencies, downloads to TOOLS\downloads\devkitpro, checks each
+     SHA-256 from the list, unpacks into TOOLS\devkitpro without the /opt/devkitpro prefix; hard links = copies of
+     their target from the archive root, symlinks relative). Installed 14 packages / 109 MB: devkitA64 r30
+     (devkita64-gcc 16.1.0, binutils 2.46.0, newlib 4.6.0.20260123, rules, general-tools), libnx 4.12.0, deko3d
+     0.5.0, uam 1.1.0, switch-tools 1.13.1 (elf2nro, nacptool, nxlink...), switch-cmake + deps. devkitPro's CMake
+     files refuse Windows CMake (want MSYS2) and libnx's switch.specs splices $DEVKITPRO into the link line (breaks on
+     our path with spaces) -> OUR TOOLS\switch\toolchain-switch.cmake: same flags as Platform/NintendoSwitch.cmake
+     (-march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -ftls-model=local-exec -ffunction-sections
+     -fdata-sections -D__SWITCH__ -fPIE), link = quoted -Wl,-T,libnx/switch.ld + switch.specs' linker options +
+     TOOLS\switch\switch-start.specs (only the startfile part); switch_add_nro(target NAME AUTHOR VERSION [ICON]).
+     PROBE: project\switch\probe (CMake) -> out\spyronx_probe.nro (272 KB; NRO0 + ASET, AArch64 PIE). Reports:
+     firmware, applet type (title takeover = full memory?), docked / handheld, CPU / GPU / EMC clocks (clkrst on 8.0+,
+     else pcv), total / used memory, region sizes, biggest malloc, memory placement A = 4 GB window from
+     virtmemFindCodeMemory + svcCreateCodeMemory / svcControlCodeMemory MapOwner (Perm_Rw) of 64 MB at +0xA0000000
+     and +0x40000000 (syscall hints 0x4B / 0x4C shown), placement B = svcMapPhysicalMemory 64 MB in the alias region
+     (only if SystemResourceSizeTotal > 0), SD free space, then the speed test (probe\source\bench.h: guest_cache =
+     big-endian load/store + int + branches on 1 MB, guest_memory = same on 64 MB, float_math, memcpy) at the normal
+     clock and with appletSetCpuBoostMode(FastLoad) = 1785 MHz CPU (GPU drops while boosted - only for measuring).
+     Output: screen, sdmc:/switch/SpyroRecomp/probe_result.txt, and back to the PC over nxlink
+     (nxlinkConnectToHost(false,false) -> socket, so the screen keeps its copy). project\switch\build-probe.ps1,
+     send-probe.ps1 [-Ip] (nxlink -s), README.md.
+     PC TWIN (bench_pc.exe, clang -O2, Ryzen 9 7900X): guest_cache 227.8 ms, guest_memory 108.5 ms, float_math
+     3.2 ms, memcpy 34.2 ms (integer checks 35 / 154 / 20 must match the Switch's).
+     make-ship.ps1 / gitignore ready for the Switch files (fetch-devkitpro.py, TOOLS\switch, project\switch w/o out).
+     NOT RUN on the Switch yet - waiting for the user (Wi-Fi via nxlink or the .nro on the SD card).
+     PROBE 1 RESULT (user ran it from the SD card - from the ALBUM, so limited memory and no boost run): firmware
+     23.5.0 (Atmosphere); total memory 370 MB (Album applet); heap region 8 GB, stack region 2 GB, address space
+     512 GB. MEMORY PLACEMENT A WORKS: CreateCodeMemory / ControlCodeMemory allowed, a 4 GB window reserved with
+     virtmemFindCodeMemory, 64 MB mapped (Perm_Rw) at +0xA0000000 and +0x40000000, written and read back OK -> the
+     guest memory layout can be built this way (no address folding needed). Placement B (svcMapPhysicalMemory): no
+     system resource for hbl -> not available. SD 953 GB free. Speed at 1020 MHz (GPU 768, EMC 1600): guest_cache
+     1393.5 ms (PC 227.8 -> 6.1x slower), guest_memory 477.8 (4.4x), float_math 100.1 (31x - the PC vectorized it,
+     not representative), memcpy 212.8 (6.2x); integer checks 35 / 154 / 20 = the PC's. ESTIMATE: game code ~8 ms
+     per heavy frame on the PC -> ~49 ms at 1.02 GHz (~20 fps), ~28 ms at 1.785 GHz (sys-clk / boost, ~30-35 fps),
+     before the renderer and any optimising. Probe 1's "biggest malloc 3584 MB" was bogus (succeeded beyond the
+     370 MB) -> PROBE 2 prints libnx's heap size (fake_heap_end - fake_heap_start) instead; copied to the user's
+     Desktop for a second run THROUGH A GAME (title takeover: full memory + the 1785 MHz boost run).
+     PROBE 2 RESULT (title takeover, docked, firmware 23.5.0) - PHASE 1 DONE: total memory 3189 MB, libnx heap
+     3184 MB (plenty: the game needs ~1-1.5 GB). Placement A (code memory, 4 GB window) WORKS in application mode
+     too; B not available. Speed 1020 MHz: guest_cache 1419.6 ms (6.2x the PC), guest_memory 479.5, float 100.1,
+     memcpy 219.9. CPU BOOST 1785 MHz (GPU drops to 76 MHz in that mode): guest_cache 820.1 ms (3.6x the PC; x1.73
+     for a x1.75 clock = scales with the clock), guest_memory 399.9 (memory-latency bound, x1.2), float 57.2,
+     memcpy 180.8. ESTIMATE heavy scenes, game code only: ~20 fps at 1.02 GHz, ~30-35 fps at 1.785 GHz (sys-clk
+     1785 = the standard safe Erista setting, the clock Nintendo's own boost uses). Next: PHASE 2 (reXglue runtime +
+     recompiled game on Horizon without graphics, measure the real frame times) - waiting for the user's go.
+[166] 2026-12-03  SWITCH PHASE 2 - THE GAME ON HORIZON WITHOUT GRAPHICS (speed check). User: "Start phase 2".
+     BUILD: project\switch\game (CMake, our toolchain) -> out\spyronx.nro; project\switch\build-game.ps1 [-Target]
+     [-Jobs] [-KeepGoing]. Targets: nx_fmt / nx_spdlog / nx_mspack / nx_aes / nx_o1heap (SDK thirdparty), nxsdk
+     (the reXglue runtime: portable core + the POSIX files newlib covers + filesystem / kernel / system / input /
+     audio + Xenos format code; flags as the SDK's: -fno-char8_t -fno-strict-aliasing, + -ffp-contract=off = no
+     fused multiply-add, the PowerPC code says when it wants one), spyronx_recomp (the 104 generated files as they
+     are - never regenerated for the Switch), spyronx (our hooks + spyro_settings / guest_memory / spyro_kxe + the
+     Switch app). -O2 -DNDEBUG.
+     MEMORY (project\switch\sdk_platform\memory_switch.cpp, replaces memory_posix / mapped_memory_posix /
+     dynlib_posix): one 4 GB window from virtmemFindCodeMemory; committing places memory with svcCreateCodeMemory +
+     svcControlCodeMemory MapOwner in 4 MB pieces (piece table -> QueryProtect). Physical memory exists ONCE at
+     0xA0000000; the 0xC0000000 / 0xE0000000 / 0x7F views FOLD onto it (rex::memory::detail::SwitchFold, used by
+     GuestPtr, TranslateVirtual and the pch's REX_PHYS_HOST_OFFSET). Generated code goes through REX_LOAD/STORE ->
+     fold-safe; our hooks' raw base+addr is fine for the game heap (0x4xxxxxxx); plume_hooks' D3D reads now use
+     G() = GuestPtr on the Switch. No dynamic libraries (DynamicLibrary = never loads).
+     SDK PATCHES ("[spyro recomp]", all behind REX_PLATFORM_SWITCH, PC unchanged): platform.h (REX_PLATFORM_SWITCH
+     from __SWITCH__), dynlib.h, threading_posix.cpp (newlib pthreads on libnx threads; thread ids / cores /
+     priorities / suspend via svc on the thread handle; Xbox's 6 hardware threads onto cores 0-2; libnx headers in
+     extern "C"), 5 static_asserts, filesystem_posix.cpp, input_system.cpp (CreateSwitchInputDriver), xmemory.h/.cpp
+     + memory/utils.h (fold), pch template (REX_PHYS_HOST_OFFSET), xam_ui.cpp (no imgui dialogs: on the Switch every
+     XAM dialog is headless = default button / text / device 1). Shims in sdk_platform\include (switch_compat.h,
+     switch_net_compat.h, endian.h, netinet/ip.h, rex/version.h).
+     STAND-INS: misc_switch.cpp (timegm; SEH / exception handler without signals = a real fault just crashes ->
+     Atmosphere crash report; pread / pwrite / creat via lseek under one lock; host fibers = thread markers only,
+     Fiber::Create / SwitchTo refused - Spyro uses no 360 fibers; the display cvars window_* / video_mode_* /
+     resolution the PC defines in ui\window.cpp), input_switch.cpp (libnx PadState -> X_INPUT_STATE by letter,
+     L/R = LB/RB, ZL/ZR = triggers, Plus = Start, Minus = Back; keystrokes generated from pad changes; always
+     connected), audio_switch.cpp (SwitchAudioSystem + SilentDriver: releases the client semaphore once per 256
+     samples @ 48 kHz per submitted frame = the game's audio thread paces as on hardware; XmaContext without FFmpeg
+     = no decoding, xma_decoder.cpp built against ffmpeg_stub\libavutil\log.h). Game side (project\switch\game\
+     source): renderer_null.cpp (plume_renderer API as no-ops; Draw counts, Present = one frame), stubs_switch.cpp
+     (achievements / controls overlay / hang_dump / platform layer), game_start.cpp (what ReXApp does, without a
+     window: logging to logs\ (flush on warn + every 2 s), Runtime(game, user, cache), Switch input + audio
+     factories, spyro::OnPreSetup (plume mode, no GPU emulation), default.xex, main thread), switch_stats.cpp
+     (frame times; buckets 0 = normal clock, 1 = boost; >250 ms = pause), main_switch.cpp (console app: home = the
+     .nro's folder; env.txt KEY=VALUE -> setenv; checks memory (< 2 GB -> "hold R") and game\default.xex; screen
+     every 0.5 s; Minus+ZR = CPU boost 1785 MHz on/off; hold Minus+Plus 1 s = quit; speed_report.txt every 30 s and
+     on quit; "in level" = main menu (0x09) seen and now menu 0x24).
+     GCC GOTCHA: the generated pch's DEFINE_REX_FUNC writes __attribute__((alias, weak)) IN FRONT of extern "C";
+     clang accepts it, GCC drops it with a warning (hidden by -w) -> no 'sub_XXXXXXXX' symbols at all (21,142
+     undefined at link). Fix without touching generated files: source\recomp_pch_switch.h = the precompiled header,
+     defines DEFINE_REX_FUNC with the attributes after extern "C" (weak alias, so our hooks still override), then
+     includes spyrodotd_pch.h (its own macro is #ifndef-guarded). Verified on a test file with the Switch g++.
+     TEST KIT 2: Desktop\SpyroNX test 2\ (README.txt + SpyroRecomp\ = spyronx.nro, env.txt SPYRO_AUTOBOOT=1,
+     user\ = the Avalar test save from project\run\tests\testuser_avalar without cache). The user copies the game's
+     Default.xex + Data + Shader (6.9 GB) into /switch/SpyroRecomp/game/ themself.
+     BUILT 2026-12-03 20:06: spyronx.nro 65,996,997 bytes (ELF 72.6 MB), no errors; 20,906 weak sub_ + 65 strong
+     (our hooks override, e.g. sub_823B31C8 = T); NRO0 header OK. Copied into the Desktop kit. NOT RUN on the
+     Switch yet - waiting for the user's speed_report.txt / logs (or crash report).
+     RUN 1 (user): "straight up crash upon loading". Read over USB (the Switch shows up as an MTP "Nintendo
+     Switch" portable device - no drive letter; Shell.Application namespace 17 -> SD Card; copied only FROM it):
+     our log reached "Guest memory arena mapped" + 2x "Too few processor cores" (warning, harmless). Atmosphere
+     report 2168-0001 Instruction Abort in hbloader (title takeover via 0100eb901040a000). NRO load base found by
+     testing candidate bases so that return addresses follow BL/BLR (29/30 at 0x34D5583000). Main thread:
+     StartGame -> Runtime::Setup -> SetupVfs -> std::filesystem::status THREW (uncaught -> terminate -> abort ->
+     __libnx_exit); the crash itself = the audio worker's WaitMultiple making a virtual call on an object torn
+     down by that exit (jump to image base) - secondary. CAUSE: libstdc++ counts only "/..." as absolute, so
+     absolute("sdmc:/switch/SpyroRecomp/game") = cwd + that path -> garbage path -> stat error other than ENOENT
+     -> throw. FIX: home = "/switch/SpyroRecomp" (argv[0] minus "sdmc:"; chdir("sdmc:" + home)); StartGame
+     catches exceptions -> message on screen + log. Rebuilt (66,001,093 bytes), Desktop kit updated; copied to
+     the SD over MTP on the user's yes (Shell CopyHere flags 16+4+1024 overwrote; size verified).
+     RUN 2 (user: "it got further abit"): game started ("[switch] game started"), plume CreateDevice, scratch
+     command buffer, first Resolve / Swap -> then 2x "BaseHeap::Alloc failed to alloc range from host" and a Data
+     Abort (2168-0002) in generated code at guest 0x70400000 = the next 4 MB piece. CAUSE: one KCodeMemory object
+     per placed run; Horizon's KCodeMemory slab is tiny and SYSTEM-WIDE (mesosphere default 10) -> runs out after a
+     few pieces. FIX (memory_switch.cpp): main way = svcMapProcessCodeMemory(envGetOwnProcessHandle(), dst, heap
+     src) + svcSetProcessMemoryPermission(RW) (AliasCode -> AliasCodeData; page-table only, no objects; what
+     libnx's JIT does), chosen when hbl passed our process handle and syscalls 0x77 / 0x73 are hinted; fallback =
+     code memory objects in 64 MB-aligned blocks (switches automatically if the main way fails before ever
+     working). Logs the chosen way + every failure with its result code. Speed report's "memory used 3185 of
+     3189 MB" = libnx's heap reservation, not the game's use. Rebuilt 20:37 (same size, new hash), Desktop kit
+     updated; copied to the SD on the user's yes (read back over MTP: hash 6D307805DCA19E8C matches).
+     RUN 3 - IT WORKS (user: "it worked. 30 fps no overclock, 45ish with it"; ran ~4 min, quit cleanly, no crash
+     report). Log: "own process handle yes, syscalls 0x77/0x73 allowed -> placing guest memory by process code
+     mapping" (main way works). Only noise: 178x "Too few processor cores", 21x NtQueryInformationFile(Xctd
+     CompressionInformation) unimplemented, 1x NtCreateFile 'GAME:\DATA\' 0xc000000f. TIMELINE (5 s lines): boot
+     + title/menus ~45 s (menus 0xFF/0x11/0x06/0x23); then menu 0x24 with only 5-18 draws/frame for ~2 MIN = the
+     LOADING SCREEN (35-65 fps) - boost turned on at 20:42:42 near its end; THE LEVEL (Avalar, 230-280 draws per
+     frame) from 20:43:12: BOOST 1785 MHz 27.6-33.6 fps (avg ~30 fps, 30-36 ms frames; menu 0x10 stretches 33.6),
+     NORMAL 1020 MHz 17.7-19.6 fps (49-55 ms); scales 1.65x for a 1.75x clock = CPU-bound. = the probe's estimate
+     (~20 / ~30-35). What the user saw (30 / 45) was mostly the loading screen, and speed_report's "in level"
+     totals (39.2 / 41.9 fps) mix in the loading screen too (bucket = menu 0x24 only; should also need draws).
+     CAVEATS: game code only (no renderer CPU cost yet); appletSetCpuBoostMode drops the GPU to 76.8 MHz -> NOT
+     usable while drawing: 1785 MHz in phase 3 needs sys-clk (user has none) or the app setting the CPU clock
+     itself via clkrst/pcv (untested); loading ~2 min (SD reads behind one lock + decompression at 1.02 GHz).
+
+[167] 2026-12-03  SWITCH PHASE 3 - GRAPHICS: PLUME ON DEKO3D. User: "Start phase 3" + "I don't want this port to have
+     any of the graphical enhancements. just bog standard as what came on the 360 with optional lock on and msaa to
+     off and 2x and 720p as the only resolution."
+     SHADERS (done, checked): project\switch\shaders\build_switch_shaders.py. SpyroShaderRecomp --deko3d <containers>
+     <out> <shader_common.h> -> SPIR-V per shader + manifest (dxc with -DSPYRO_DEKO3D; shader_common.h: no 64-bit
+     ints under SPYRO_DEKO3D - tfetchTexcoord used 1ull); our present_blit / ui_overlay hlsl: push constants ->
+     ConstantBuffer b3 under SPYRO_DEKO3D; spirv-cross --version 460 --vulkan-semantics -> GLSL; Python fix-ups
+     (bindless: sampler2D(uvec2(tex | samp << 20, 0)) with GL_ARB_bindless_texture = dkMakeTextureHandle; set=
+     dropped, uniform buffers keyed by binding: b0 vertex consts, b1 pixel consts, b2 shared, b3 spec / built-in
+     consts; gl_VertexIndex -> gl_VertexID etc.) -> uam -> .dksh -> pack spyro_shaders_nx.bin ('SNXS' v1, 32-byte
+     entries {hash, offset, size, flags, specMask}, blobs 256-aligned; built-ins under FNV-1a of their name).
+     1068 shaders, none left out, 4,989,440 bytes, ~9 s. All 1068 report per-warp scratch 0 (no register
+     spills); GPRs 6-87. OUTPUT MOVED to project\run\switch_shaders\ (was TOOLS\build\switch_shaders - game-
+     derived, so not in TOOLS: rule R3); the script's default changed with it.
+     BACKEND: project\switch\game\source\plume_deko3d.cpp, plume::CreateDeko3DInterface() = plume's
+     RenderInterface on deko3d 0.5.0 in the renderer's D3D12 binding model (g.vulkan = false): root descriptors
+     0-2 -> uniform buffers 0-2 of both stages; push constants -> uniform buffer 3 (256 B, dkCmdBufPushConstants,
+     ordered with draws); texture / sampler tables bound once (8192 / 512 descriptors). GPU memory: first-fit pools
+     (64 MB image chunks GpuCached|Image, 16 MB buffer chunks CpuUncached|GpuCached; >= half a chunk = own block),
+     shader code in 8 MB code blocks. Pipelines = state blocks bound on change (provoking vertex First, depth clamp
+     = !depthClipEnabled as plume D3D12/Vulkan, MSAA sample positions set to the standard D3D ones - deko3d's
+     default puts all samples at the pixel centre = no smoothing). Barriers lazy from texture layout changes
+     (copy-engine writes -> barrier before the next draw; 3D-engine writes / overwrites -> before anything).
+     MSAA resolve = dkCmdBufResolveImage into a same-size scratch image + CopyImage of the rectangle. Swapchain
+     3x 1280x720 BGRA8 on nwindowGetDefault(). Footprint row bytes via plume's RenderFormatBlockWidth/Size (as the
+     D3D12 backend). No HwCompression (copies don't handle it). Only plume patch: RenderWindow = void* under
+     __SWITCH__ (TOOLS\src\plume\plume_render_interface_types.h).
+     RENDERER (plume_renderer.cpp, all under __SWITCH__ / __aarch64__): NEON versions of the 5 SSE loops (byte
+     swap copy, index range / rebase 16 + 32 bit); shaders only from spyro_shaders_nx.bin (no shader_translator,
+     missing shader = draws skipped, logged once); built-ins via BUILTIN_SHADER(name) macro (PC: DXIL/SPIR-V
+     headers as before); upload ring 64 MB (PC 96), vertex cache 4 x 32 MB (PC 8); switch_stats::OnFrame /
+     CountDraw in Present / Draw. PC files compile unchanged (checked: plume_renderer + spyro_settings objects
+     for win-amd64-release built, old warnings only; no link, no run).
+     SETTINGS (spyro_settings.cpp __SWITCH__ table, same rows / value numbers as PC so readers are unchanged):
+     Resolution 720p, Renderer "plume - deko3d", Frame rate 30 FPS (the 360's), VSync On, Display mode Full
+     screen, Motion blur On, Bloom Original, Draw distance Original, Online co-op Off = single fixed values;
+     choices only Anti-aliasing Off / MSAA 2x (getSampleCountsSupported = 1|2) and Lock-on camera On / Off.
+     APP (main_switch.cpp): text console only for the can't-start screens (+ new check for spyro_shaders_nx.bin);
+     consoleExit + plume_renderer::SetWindow(nwindowGetDefault()) before StartGame. Minus+ZR now sets the CPU
+     clock directly (clkrstSetClockRate 1785 / 1020 MHz, result logged) instead of appletSetCpuBoostMode (which
+     drops the GPU to 76.8 MHz). Speed-report "in level" = menu 0x24 AND > 100 draws (loading screen excluded).
+     Test switches (env.txt): SPYRO_NX_FLIPY=1 (viewports flipped), SPYRO_NX_FLIPFACE=1 (front faces swapped) -
+     expected unneeded (deko3d's default origin / clip space = Vulkan's, which the SPIR-V shaders and plume's
+     Vulkan backend follow; front face mapped as plume Vulkan does).
+     BUILT 2026-12-03 21:35: spyronx.nro 66,242,757 bytes (SHA-256 FB33D399...), "SpyroNX test 3" 0.0.3, no
+     errors. KIT: Desktop\SpyroNX test 3\ (README.txt + SpyroRecomp\spyronx.nro + spyro_shaders_nx.bin; the SD
+     keeps game\, user\, env.txt from test 2). NOT RUN ON THE SWITCH YET.
+     UNVERIFIED (check on the first runs): clears limited to the scissor (deko3d sets ClearBufferFlags Scissor -
+     we set the scissor around each clear); vertex stride 0 for the zero slot; copy-engine -> 3D ordering with
+     only the chosen barriers; picture orientation / culling; clkrst from an hbl app on fw 23.5; speed with the
+     renderer's CPU cost (phase 2: ~18-20 fps at 1020 MHz, ~30 at 1785, game code only); no HwCompression cost.
+     Overlay text is off on the Switch (no font: FontFiles() empty) - the overlays are stubs anyway.
+     COPIED TO THE SD 2026-12-03 on the user's yes ("Yes, copy it"): spyronx.nro + spyro_shaders_nx.bin into
+     /switch/SpyroRecomp/ over MTP (Shell CopyHere 16+4+1024); read back: both SHA-256 match (FB33D399... /
+     B906AF89...). (Shell.Application can't copy into the scratchpad folder - read-back went to
+     project\switch\game\out\sd_readback, deleted after.) Waiting for the user's run.
+     RUN 1 OF TEST 3 (user: "game crashed"; two runs, 21:46 + 21:47): both identical - plume ready, frame 1
+     presented (0 game draws), ~1 s later Atmosphere "User Break" 0x367 = diagAbortWithResult(module 359 =
+     deko3d's own, DkResult_Fail). Stack (addr2line on out\spyronx): dk::detail::RaiseError(DkResult) <-
+     dkQueueAcquireImage <- DkoSwapChain::acquireTexture <- plume_renderer::Present <- PlumeFrame. The release
+     libdeko3d aborts with no message (messages only in libdeko3dd), and our log (flushed every 2 s; warn+ at
+     once) had nothing. Source read (libnx native_window.c / framebuffer.c / console_sw.c, deko3d dk_swapchain /
+     dk_queue): dkQueueAcquireImage fails with DkResult_Fail either (a) nwindowDequeueBuffer failed or (b) the
+     queue was already in error state (GPU fault in frame 1). consoleExit -> framebufferClose ->
+     nwindowReleaseBuffers -> _nwindowDisconnect zeroes width/height/format/usage; nwindowConfigureBuffer only
+     adopts the buffer's format when format == ~0U, so deko3d's 3 BGRA8 buffers were configured with format 0
+     (console = RGB565 x2 before). Prime suspect: the console sharing the default window.
+     TEST 4 (built 21:55, spyronx.nro 66,271,429 bytes, "SpyroNX test 4" 0.0.4): no console unless a can't-start
+     error is shown (window untouched before deko3d); links libdeko3dd (CMake option SPYRONX_DEKO3D_DEBUG, ON
+     for now: every deko3d call checked, messages -> DebugCallback -> REXLOG_ERROR = written at once);
+     -Wl,--wrap=diagAbortWithResult -> main_switch.cpp logs + flushes any abort's result first (verified in the
+     disassembly: deko3d/libnx calls go to __wrap_); queue error state checked before acquire / present /
+     submit (logged, frame skipped instead of deko3d's abort), fence waits 5 s max (logged) instead of forever.
+     Kit: Desktop\SpyroNX test 4\ (README + SpyroRecomp\spyronx.nro only; shader pack unchanged).
+     COPIED TEST 4 TO THE SD on the user's yes: spyronx.nro -> /switch/SpyroRecomp/, read back SHA-256 match
+     (AE475417...). Waiting for the user's run.
+     RUN OF TEST 4 (user: "it crashed again"; two runs 21:59 + 22:00, logs spyronx_008/009 copied to
+     project\switch\game\out\sd_logs4): the console fix worked (no acquire abort), and libdeko3dd's messages
+     named the real fault: right after frame 1 "Queue (0) entered error state", "GPU method error" - run 1 irq
+     0x00100000 (PGRAPH CLASS_ERROR), info32 13, [b197:801] = 0x49579f08 (3D class method 0x801 = SET_PIPELINE
+     _PROGRAM(0), a shader program offset, not 256-aligned = garbage); run 2 irq 0x00200000 (EXCEPTION), info32
+     31 (MMU fault), [b197:585] = 0. Different garbage each run = reading freed memory. CAUSE: DkoPipeline kept
+     POINTERS to the DkoShader objects (&vs->shader); plume_renderer CreateLayout builds the present-blit / UI
+     pipelines from local unique_ptr shaders (BUILTIN_SHADER) that die when it returns (fine on Vulkan / D3D12,
+     which copy the bytecode) -> frame 1's blit bound freed DkShader structs. FIX (plume_deko3d.cpp): the
+     pipeline holds DkShader COPIES (shader_data[2]; DkShader = 128-byte opaque value, code memory is never
+     freed); setPipeline rebinds when the copies differ (memcmp) and builds the pointer array locally.
+     After the fault the game kept running (acquire / submit / wait skipped and logged as designed) for ~2-5 s,
+     then the process ended with NO "[switch] quit", no ABORT line, no crash or fatal report (crash_reports
+     newest still test 3's 01796352429; fatal_reports empty) and speed_report only from t=0 - a silent exit
+     (abort / uncaught C++ error / failed assert print to the absent console and return to hbmenu) or a hang.
+     Probably a knock-on of the GPU fault; not proven. Added catch-alls (main_switch.cpp): -Wl,--wrap=abort and
+     --wrap=__assert_func (log + flush once via LastWords, then the real one; objdump: 54 abort call sites and
+     18 __assert_func sites now go to the wrappers), std::set_terminate (logs the uncaught exception's what()),
+     atexit line ("ended through exit()"), stderr -> logs/stderr.txt unbuffered.
+     TEST 5 (built 22:08, spyronx.nro 66,275,525 bytes, SHA-256 618D47A0..., "SpyroNX test 5" 0.0.5, no errors):
+     the shader-copy fix + the catch-alls. Kit: Desktop\SpyroNX test 5\ (README + SpyroRecomp\spyronx.nro;
+     shader pack unchanged). COPIED TO THE SD on the user's yes: read back SHA-256 match (618D47A0...).
+     NOTE: over MTP, Shell FolderItem.Size reads 0 for every file on the Switch - never wait for "size ==
+     expected" (that loop sat out its whole timeout and the user stopped it); verify by reading back + hashing.
+     RUN OF TEST 5 (user: "it gets in the game but everythings solid green"; logs spyronx_010/011 in
+     project\switch\game\out\sd_logs5; stderr.txt empty, no crash report): THE GPU FAULT IS GONE - no deko3d
+     errors, the game ran menus -> level (menu 0x24) at ~30 fps (60 on static screens), draws 8-18 a frame, 0
+     skipped, 14 pipelines. But every "[plume] frame" line said 0 textures and "0.0 decodes": the texture cache
+     never filled. CAUSE: plume_renderer DataAddress() returned 0xC0000000 / 0xE0000000-range texture data
+     addresses unfolded; on the Switch those views exist only folded onto 0xA0000000 (xmemory.h
+     detail::SwitchFold; the generated code's REX_PHYS_HOST_OFFSET does the same), nothing is placed at their
+     own window addresses, so GuestReadable said no -> kNull2D (R8 view swizzled ZERO = transparent) for every
+     texture -> all textured draws invisible -> only the game's Resolve clear colour (0, 1, 0, 0) = green on
+     screen. (Vertex / index data were fine: they go through PhysicalToGuest = the 0xA0000000 view.
+     plume_hooks.cpp already folded via rex::memory::GuestPtr.) FIX (plume_renderer.cpp, __SWITCH__ only):
+     DataAddress returns SwitchFold(word) (bare GPU addresses still PhysicalToGuest); Load32 folds too (as
+     plume_hooks). PC / Linux paths unchanged (the #else keeps the old kE0HostOffset logic; Windows build not
+     rerun - the non-Switch lines are the same statements reordered, disjoint ranges).
+     TEST 6 (built 22:27, spyronx.nro 66,283,717 bytes, SHA-256 B951ECB5..., "SpyroNX test 6" 0.0.6): the texture
+     fix. Kit Desktop\SpyroNX test 6\ (README + SpyroRecomp\spyronx.nro; shader pack unchanged). COPIED TO THE
+     SD on the user's yes: CopyHere, 40 s wait, then read back + hash = MATCH (B951ECB5...) at 51 s (keep the
+     PowerShell process alive until verified - the Shell copy runs inside it). Waiting for the user's run.
+     RUN OF TEST 6 (user: "it works. it gets in gameplay. fps is low ... the picture is upside down"; log
+     spyronx_012.log in project\switch\game\out\sd_logs6): no deko3d errors at all (debug library), game reached
+     gameplay. ~10 fps in the level at 1020 MHz (speed_report 11.5 fps avg, 612 frames): per frame 97 ms, of it
+     plume draws 16.4 ms + game D3D state flush 8.5 ms + submit 0.2 ms, 430 draws, vertex cache 282 reused /
+     0 converted, 9.9 MB guest vertex data read a frame; "waiting for the GPU" 0.00 (but acquire was not timed).
+     ~72 ms not accounted (phase 2 game code alone was ~52 ms at 1020).
+     USER'S REQUESTS after test 6 (verbatim parts): "turn off msaa entirely", "the picture is upside down", "in
+     recomp settings i want everything gone except for lock on camera, vsync, bloom and that's it", "get rid of
+     quit to desktop in both the title screen and pause menu", "optimize it so it stays at a locked 30", "keep
+     the 360 button layout. the switch one you gave it sucks no offense", "maybe only have the switch layout for
+     menus but gameplay its xbox".
+     CHANGES FOR TEST 7:
+     - UPSIDE DOWN: the SPIR-V follows Vulkan's clip convention (dxc -fvk-invert-y: NDC -1 = top), deko3d's
+       default (OriginUpperLeft) is D3D/GL-style (+1 = top; dkCmdBufSetViewports uses ScaleY = -h/2). deko3d
+       0.5.0 has no YAxisPointsDown flag and a negative viewport height breaks its window rect and does not flip
+       winding, so: build_switch_shaders.py convert() adds spirv-cross --flip-vert-y for every non-ps stage
+       (game VS + present_blit_vs + ui_overlay_vs; the GLSL ends in gl_Position.y = -gl_Position.y). Pack
+       rebuilt: 4,984,576 bytes, 1068 shaders, SHA-256 2E22F8EF.... Winding: after the flip the picture equals
+       the Vulkan one and deko3d judges front faces as seen on screen (as Vulkan), so the CW/CCW mapping stays;
+       test 6 therefore probably had culling inverted too (not reported). SPYRO_NX_FLIPFACE stays as a fallback.
+     - MSAA: plume_deko3d getSampleCountsSupported -> COUNT_1 only; settings "Anti-aliasing" fixed "Off".
+     - SETTINGS (spyro_settings.h/.cpp, Switch only): enum order VSync, Bloom, Lock-on camera first, then the
+       rest; kMenuRows = 3 (PC: = kNumSettings). Only those 3 rows are shown, saved and loaded; the hidden ones
+       stay at value 0 = the 360's (resolution 720p, frame rate 30, MSAA off, motion blur on, draw distance
+       original, ...). spyro_hooks.cpp kNumSettings = spyro::kMenuRows; the A-on-Achievements / Controls handlers
+       guarded with "id < kNumSettings" (row 3 is Back on the Switch).
+     - QUIT TO DESKTOP: spyro_hooks.cpp kQuitToDesktop = false on __SWITCH__: the plank is never built, so all
+       other plank hooks (draw, A press, d-pad, destructors - all check q.menu) stay idle. The 7th-arc-stone
+       Exit row was already env-only (SPYRO_EXITARC). Quit = hold Minus + Plus.
+     - BUTTONS (input_switch.cpp): face buttons by layout - menus (CurrentMenuId() != 0x24): Switch letters (A =
+       Xbox A confirm, B = Xbox B back, X = X, Y = Y); gameplay (0x24): Xbox positions (Switch B = Xbox A, A = B,
+       Y = X, X = Y). Face buttons held across a layout change are ignored until released (ignored_ mask).
+     - SPEED: main_switch.cpp sets the CPU to 1785 MHz right after logging starts (clkrst; logged "[switch] CPU
+       clock 1785 MHz at start: set/FAILED ... now N MHz") and the 0.5 s loop sets it again if the reading drifts
+       more than 50 MHz from the wanted clock (first 5 logged); Minus + ZR still toggles 1785 <-> 1020; 1020 on
+       quit. deko3d RELEASE library (CMake option renamed SPYRONX_DEKO3D_DEBUG_LIB, default OFF - the old name is
+       cached ON in out\). Measurements: switch_stats OnFrame reads the presenting thread's own CPU time
+       (svcGetInfo InfoType_ThreadTickCount, CUR_THREAD_HANDLE, -1) and core; StartCoreMonitor = 3 libnx threads
+       pinned to cores 0-2, priority 0x24, reading InfoType_IdleTickCount every 0.5 s; the 5 s log line adds
+       "game thread X ms CPU a frame (core N), cores busy a/b/c %". plume_renderer: acquireTexture timed into
+       "waiting for the GPU"; per-part timing (g_part_timing) always on under __SWITCH__ (clock read = cntpct).
+       NOT DONE (ideas for later, need the test 7 numbers): REX_PHYS_HOST_OFFSET as an unlikely branch instead
+       of the csel chain (every guest access; needs a full regenerate-compile), caching plain vertex streams,
+       a cheaper "game D3D state flush", moving plume's translation off the game thread. Honest outlook given
+       to the user: faster than 10 fps, probably not a locked 30 yet (phase 2 game code alone was ~33 ms at 1785).
+     TEST 7 (built 22:55, spyronx.nro 66,250,949 bytes, SHA-256 5021A6AC..., "SpyroNX test 7" 0.0.7, no errors;
+     main_switch / CMake say test 7). Kit: Desktop\SpyroNX test 7\ (README + SpyroRecomp\spyronx.nro + the NEW
+     SpyroRecomp\spyro_shaders_nx.bin - the SD still has test 3's pack, so BOTH must be copied). Windows build not
+     rerun: the shared-code changes are __SWITCH__-only except the acquire timing (plume_renderer Present).
+     COPIED TEST 7 TO THE SD on the user's yes ("Yes, copy it"): new script project\switch\copy-to-switch.ps1
+     -Kit <kit>\SpyroRecomp -Files "a,b" (MTP CopyHere, waits ~size/1.6 MB s, then reads back + SHA-256 until a
+     match, 300 s limit). spyronx.nro VERIFIED after 43 s (5021A6AC...), spyro_shaders_nx.bin VERIFIED after 6 s
+     (2E22F8EF...). SD folder also holds env.txt (read back: only SPYRO_AUTOBOOT=1, no SPYRO_NX_FLIPY / FLIPFACE -
+     either would now undo the shader fix). MISHAP: the first version set $Readback's default from $PSScriptRoot in param(),
+     which Windows PowerShell 5.1 leaves EMPTY there -> the read-backs went to E:\game\out\sd_readback (created
+     by the script, nothing else in it). Files moved into project\switch\game\out\sd_readback; deleting the then
+     empty E:\game was blocked by the tool's protected-path rule, so the user was told it is an empty leftover
+     they can delete. Script fixed (default computed in the body from $MyInvocation). Waiting for the user's run.
+     RUN OF TEST 7 (user, end of day 2026-12-03): "game runs great but its sped up super fast" - the user guessed
+     the fps testing causes it; it does not (the timing only reads clocks). Logs NOT copied yet - the user brings
+     them tomorrow. Picture orientation / culling / buttons / settings not reported on yet - ask.
+     LEADS FOR THE SPEED-UP (check first tomorrow, with the test 7 log):
+     1. The game scales everything by measured real time per frame (dt; WORK_LOG 98, spyro_settings.cpp
+        ApplyFrameRate comment), so frame rate alone should NOT change game speed - unless the GUEST CLOCK runs
+        fast on the Switch (mftb / KeQueryPerformanceCounter / the timebase frequency the SDK reports vs the
+        host 19.2 MHz system tick) AND the game clamps dt to a maximum: at test 6's ~10 fps a too-fast clock
+        would be hidden by the clamp, at test 7's higher fps it shows. Check: log guest timebase ticks over 5 s
+        of wall time; find the SDK's Switch timebase / KeQueryPerformanceFrequency code.
+     2. Whether ApplyFrameRate runs on the Switch at all (hidden rows; Load/Save only loop kMenuRows): if not,
+        g_frame_time stays 0 (no 30 fps limiter) and the "vsync" cvar keeps its default - the game then runs
+        uncapped; only a problem combined with 1 (or with a minimum dt in the game).
+     3. The CPU clock change (1785 MHz) should not move timers (the system tick is fixed 19.2 MHz) unless
+        something counts CPU cycles - rule out.
+     4. Compare with test 5 (menus ~30 fps, "60 on static screens") and phase 2 (30 fps at 1785, no picture -
+        speed never seen).
+     Session ended here for the day ("write this session down and we are done for the day").
+     2026-12-04 - TEST 7 LOGS (spyronx_013 + 014, speed_report; copied to project\switch\game\out\sd_logs7):
+     - CPU clock 1785 MHz at start: set (0x0), held all run (no resets). No deko3d errors, no ABORT, stderr empty.
+     - Level (menu 0x24, ~355 draws): 16.4 fps avg (speed_report, 11159 frames; 89% under 20 fps, 11% 20-30),
+       ~52 ms a frame; game thread CPU 49-51 ms a frame = fully CPU-bound, no waiting. plume parts per frame:
+       draws 9.9 ms = textures 4.4 (TextureDescriptor on all 16 slots every draw, ~5,700 lookups; 0 decodes)
+       + vertices 2.4 (indices 0.95, packed 1.08) + constants 0.55 + record 0.58; GPU wait (incl. acquire)
+       0.47; submit 0.15; game D3D state flush 3.7. => game code ~37 ms. Cores busy ~50/70/78 % while the game
+       thread (migrating over all 3) takes ~1 core: ~1 more core of OTHER threads (loading screens: 80/80/80
+       with the game thread at 60 % - ~1.8 cores of others). Which threads: not known yet.
+     - Menus / loading screens at 60 fps (deko3d VSync), not 30.
+     ROOT CAUSE OF "SPED UP" (confirmed): SDK clock_posix.cpp host_tick_frequency_platform() = 1e9 /
+     clock_getres(CLOCK_MONOTONIC_RAW -> CLOCK_MONOTONIC via switch_compat.h).tv_nsec; libnx's
+     __syscall_clock_getres returns tv_nsec = 52 (disassembled from libnx.a newlib.o: "mov x0, #0x34"), while
+     host_tick_count_platform() = clock_gettime in NANOSECONDS -> host "frequency" 19.23 MHz for a ns count ->
+     guest ticks (runtime.cpp sets guest 50 MHz) = 52x real time: mftb / KeQueryPerformanceCounter / guest system
+     time all 52x fast. The game clamps its per-frame dt, which hid it at test 6's 10 fps. The 30 fps limiter
+     (spyro_settings OnGameFrame) uses std::chrono::steady_clock and was right; ApplyFrameRate does run on the
+     Switch (first OnGameFrame; "could not set cvar vsync" = the cvar lives in graphics/command_processor.cpp,
+     not built on the Switch - and the Switch has NO GraphicsSystem, so no guest vblank interrupts at all).
+     FIX (TOOLS\src\rexglue-sdk\src\core\clock_posix.cpp, [spyro recomp] REX_PLATFORM_SWITCH branch):
+     host_tick_frequency_platform() returns 1000000000. Verified in the ELF (movk #0x3b9a.. = 0x3B9ACA00).
+     main_switch.cpp: the 5 s log line ends "guest clock xN.NN" (guest seconds per real second, should be 1.00).
+     Also noticed: UpdateGuestClock takes a mutex on every guest clock read (contention on 3 cores?) - later.
+     TEST 8 (built 06:14, spyronx.nro 66,250,949 bytes, SHA-256 766B5D93..., "SpyroNX test 8" 0.0.8): the clock fix
+     + the check. Kit Desktop\SpyroNX test 8\ (README + SpyroRecomp\spyronx.nro only; the test 7 shader pack on the
+     SD stays). Not copied yet - asked the user.
+     SPEED IDEAS AFTER TEST 8 (by size): game code ~37 ms (maybe less once the fast clock stops forcing
+     catch-up work - check); plume textures 4.4 ms (only look up slots the pixel shader samples - needs per-shader
+     sampler masks from the shader containers; or memo per slot); D3D flush 3.7; vertices 2.4; the ~1 core of
+     other threads (find which: per-thread CPU via svcGetInfo ThreadTickCount on the SDK's thread handles).
+     COPIED TEST 8 TO THE SD on the user's yes: copy-to-switch.ps1 (fixed read-back path works: project\switch\game\
+     out\sd_readback), spyronx.nro VERIFIED after 43 s (766B5D93...). Waiting for the user's run.
+     TEST 8 RESULT (user, 2026-12-04): normal speed now; level 16-20 fps at 1785 MHz. User's goal: locked 30 at the
+     normal 1020 MHz (later: overclock 40-60). "just focus on getting base to 30 for this round".
+     HONEST SIZE OF IT: the level frame is ~45-72 ms of game-thread CPU at 1785 -> 30 fps at 1020 needs ~3x less.
+     Not reachable with small fixes; test 9 = the first cuts + a profiler that shows which game functions to rewrite.
+     TEST 9 CHANGES (written 2026-12-04, NOT built/tested yet when the session ended):
+     1. Guest memory access (generated\default\spyrodotd_pch.h, Switch branch): REX_PHYS_HOST_OFFSET is now
+        rex_switch_phys_offset() - one test with __builtin_expect, the fold out of line (GCC had the fold inline and
+        a taken jump away and back on every ordinary access). Verified on recomp.67.obj before the full build.
+        Tried and REVERTED (no gain in isolation, or risk): restrict base in DEFINE_REX_FUNC; non-volatile stores
+        (spin loops on guest memory could hang). The ctx.r1 reloads = register pressure, not aliasing.
+     2. plume texture memo (plume_renderer.cpp): TextureDescriptor = per-slot memo (obj, obj+0x20 address word,
+        6 fetch words, Context::texture_gen) in front of TextureLookup (the old body). texture_gen bumped in
+        GetResolved (new/rebuilt resolve texture), after a texture upload, and at ++g.frame (contents re-checked
+        once a frame, as before). Resolve textures still get Transition() on a memo hit (ResolvedTexture* kept;
+        unordered_map element pointers are stable, nothing erases from resolved/texture_cache).
+     3. Profiler (switch_stats.cpp/.h, StartProfiler / WriteProfile): thread at prio 0x24 every 2 ms while in the
+        level pauses the presenting thread (handle from threadGetCurHandle in OnFrame; svcSetThreadActivity +
+        svcGetThreadContext3, resume BEFORE taking any lock), counts pc and lr minus __start__ (= ELF addresses of
+        out\spyronx). Written to logs/profile.txt every 30 s and on quit; header has samples per clock and a check
+        address (switch_stats::WriteProfile) to match against nm. Log line "[switch] game thread profiler: on/NOT".
+        TO DO on return: a PC script that maps the addresses to functions (aarch64-none-elf-nm on out\spyronx,
+        sort, binary search, sum per function) - not written yet.
+     4. main_switch.cpp: CPU starts at 1020 MHz (Minus+ZR -> 1785 and back); strings "test build 9";
+        CMakeLists NAME "SpyroNX test 9" VERSION 0.0.9.
+     BUILD: started in the background at session end: build-game.ps1 -KeepGoing -Jobs 14, output in
+     project\switch\game\out\build9.log. Result NOT checked. On return: read build9.log (errors?), check
+     out\spyronx.nro time/size, then kit Desktop\SpyroNX test 9\ (README + nro only), ask before copying to the SD.
+     Expectation to tell the user: a few fps better at 1020, not 30 yet; the profile decides the next big steps
+     (native rewrites of the hottest game functions, plume on its own thread, the ~1 core of other threads).
+     TEST 8 LONG RUN (user, 2026-12-04 16:58-17:25, up to level 2; logs in project\switch\game\out\sd_logs9,
+     spyronx_017.log; fps timeline extracted to sd_logs9\fps_lines.txt): all at 1785 MHz. Level 23.1 fps avg
+     (32,656 frames: 30-60 17%, 20-30 61%, under 20 22%; slowest 171 ms; 2 pauses). Frame time follows the draw
+     count almost linearly: ~115 draws -> ~27 ms game-thread CPU (30 fps, limiter), ~265 -> ~45 ms, ~460 -> ~62 ms,
+     ~530 -> ~69 ms = ~0.1 ms PER DRAW at 1785 + ~15 ms fixed. plume at 170-220 draws: draws 5-7 ms (textures 2.8-3.4
+     = the memo's target) + game D3D flush 1.7-2.4 ms => ~70 us per draw is GAME code (per-object render work in
+     the recompiled code) - the profile will name it. Menus/loading 60 fps. Cores busy ~48/65/77 %.
+     Log noise: "Too few processor cores - scheduling will be wonky" x2589 (xthread.cpp SetActiveCpu: < 6 cores
+     -> no affinity, warning on every call; harmless, ~1.6/s); NtQueryInformationFile(XFileXctdCompression...)
+     unimplemented x93 (harmless).
+     New tools: project\switch\copy-from-switch.ps1 (logs + speed_report FROM the SD into the next sd_logsN; read
+     only); project\switch\profile_report.py (profile.txt + out\spyronx -> per-function report, needs the SAME
+     build's ELF - the check line). Kit README draft: project\switch\kit_readme_test9.txt.
+     Build resumed 2026-12-04 evening (first run stopped at 63/113 when the session ended): build9b.log.
+     TEST 9 BUILT (2026-12-04 17:29, clean: no errors/warnings; spyronx.nro 69,306,565 bytes, SHA-256 432F33F3...,
+     ELF out\spyronx 77.2 MB - +3 MB of code from the out-of-line fold paths). New symbols checked with nm
+     (StartProfiler, ProfSampler, WriteProfile at 0x3de5620 = the profile's check line, TextureLookup).
+     profile_report.py self-tested on a made-up profile against this ELF (check OK, names right; guest functions
+     show as __imp__sub_X / sub_X at the same address). Kit Desktop\SpyroNX test 9\ (README.txt + SpyroRecomp\
+     spyronx.nro only). NOT on the SD yet - asked the user. Its profile must be read with THIS build's ELF: keep
+     out\spyronx (or copy it next to the kit's logs) until the test 9 profile is analysed.
+     COPIED TEST 9 TO THE SD on the user's yes (2026-12-04): spyronx.nro VERIFIED by read-back after 45 s (432F33F3...).
+     Waiting for the user's run; then copy-from-switch.ps1, and profile_report.py <sd_logsN>\profile.txt out\spyronx_test9.elf.
+     TEST 9 RESULT (user run 2026-12-04 17:34-17:44, logs project\switch\game\out\sd_logs10, spyronx_018.log,
+     profile.txt -> profile_report.txt; fps timeline sd_logs10\fps_lines.txt):
+     - 1020 MHz (8 min, 7,989 level frames): 18.3 fps avg (20-30 37%, under 20 62%, slowest 135 ms). ~200 draws ->
+       ~37 ms (26-28 fps), ~300 -> ~50 ms, ~400 -> ~65-75 ms (12-14 fps).
+     - 1785 MHz (2 min, 2,417 frames, busy part): 22.3 fps avg; ~400 draws -> ~40-45 ms (test 8 at 1785: ~57 ms at
+       400) => test 9 ~25-30% faster per clock (fold layout + texture memo). Test 9 at 1020 ~= test 8 at 1785.
+     - Profiler WORKED (269,896 samples, 0 failed). BUT its addresses are ABSOLUTE: libnx's __start__ is an
+       absolute symbol (PROVIDE_HIDDEN(__start__ = 0x0)) -> &__start__ = 0 in the PIE. profile_report.py now takes
+       the load address from the check line (check - nm(WriteProfile), must be page aligned): test 9 loaded at
+       0x2c42246000. File lists the top 6000 pcs = 75% of samples.
+     - PROFILE (game thread, in the level): game code (sub_/__imp__) 44.6% listed + most of the 25% unlisted tail,
+       VERY FLAT (top guest fn sub_820B0498 2.8%, sub_823B4338 2.5%, sub_82193AD0 1.5%, sub_82433E80 1.3%,
+       sub_823D1278 1.3%) - no single function to rewrite; __savegprlr_N/__restgprlr_N (guest register save/restore
+       helpers) ~4.6% together. plume 12.5% (Draw self 5.0%, SampleHash 2.3% = cache misses re-hashing each texture
+       once a frame, CopySwapped32 1.3%, TextureLookup 0.9%, TextureDescriptor 0.5%, XXH3 0.6%); GuestReadable 1.3%
+       (+ Rb-tree / __aarch64_read_tp: thread_local std::map; called per slot per draw BEFORE the memo check).
+       Waiting 6%: svcArbitrateLock 3.2% (lr = mutexLock => a CONTENDED std::mutex; who? unknown - suspects: SDK
+       clock.cpp UpdateGuestClock takes tick_mutex_ on every guest clock read; kernel global critical region;
+       malloc lock), svcArbitrateUnlock 0.8%, svcWaitSynchronization 1.0%, svcSendSyncRequest 0.7% (IPC).
+       steady_clock/clock_gettime 0.5% (part timing).
+     - Code facts: frame pointers ARE on (stp x29,x30 / mov x29,sp in guest fns, plume, libnx mutexLock) -> the
+       profiler can walk the fp chain. The fold check is ~6 instructions per guest access (sub/lsr/cmp/ccmp/b.hi +
+       mov), the useful work ~3 (ldr ctx / rev / str): e.g. __savegprlr_29. .debug_line exists but addr2line gives
+       ??:? for plume (no -g there).
+     - "Too few processor cores" warnings: one guest thread (843x in 10 min) + the game thread (41x).
+     TEST 10 PLAN (proposed to the user, not started): (1) profiler walks the call stack (fp chain, ~12 frames:
+     inclusive counts + caller/callee pairs, all pcs) to name the contended lock and the slow game systems;
+     (2) lock-free guest clock on the Switch (guest_time_scalar is constant: ticks = (host - start) * ratio);
+     (3) texture memo checked before GuestReadable (valid while rex::memory::UnmapGeneration() is unchanged) +
+     prefetch SampleHash's 64 samples; (4) maybe: stack (r1-relative) guest accesses without the fold check, if
+     guest stacks can never be in 0x7Fxxxxxx / 0xC0000000+ (check the SDK's stack heap) - generated-code
+     post-process. Honest outlook: maybe +10-20%; busy scenes at 1020 need ~2x for 30.
+     TEST 10 (user 2026-12-04: "build test 10 but put the game in 480p" - overrides the earlier "720p only"
+     Switch rule for now; told the user 480p alone likely won't raise fps, the game is CPU-bound):
+     1. 480p: spyro_settings.cpp ResolutionScale() returns 480/720 on __SWITCH__ (plume g.scale: every target,
+        resolve, copy, clear at 853x480 for the game's 1280x720; present blit stretches to the 720p swapchain).
+        Non-whole scales already ran on the Deck (800/720).
+     2. Profiler walks the fp chain (switch_stats.cpp): pc, lr, then [fp+8] while fp is inside the stack mapping
+        (svcQueryMemory on sp, cached), up to 20 frames, all read while the thread is paused. Writes [pc] (all),
+        [inclusive] (return addresses, once per sample), [stacks] (top 1500 of up to 6000 distinct stacks).
+        Addresses absolute; check line = WriteProfile's address in memory. profile_report.py reads both formats
+        (self / inclusive / top stacks / "waiting in the kernel: call <- first real caller").
+     3. SDK clock.cpp [spyro recomp] Switch: lock-free guest clock - GuestClockBase {host, guest, ratio}
+        published (atomic pointer) at each RecomputeGuestTickScalar (start-up only, rebased so time never jumps);
+        UpdateGuestClock returns base.guest + (host - base.host) * first / second without tick_mutex_.
+     4. plume: TextureDescriptor checks the memo before GuestReadable (memo valid while
+        rex::memory::UnmapGeneration() is unchanged - memory_switch.cpp bumps it on unmap / no-access protect);
+        SampleHash prefetches its 64 sample lines first (_mm_prefetch on MSVC).
+     5. PCH Switch branch: REX_PHYS_HOST_OFFSET(addr) = 0 when the address text starts "ctx.r1." (GCC folds
+        __builtin_strncmp(#addr, "ctx.r1.", 7) at compile time) - guest stacks are in 0x70000000-0x7EFFFFFF
+        (XThread kStackAddressRangeBegin/End), never folded. ~19% of the generated accesses. VERIFIED in
+        recomp.74.obj: __savegprlr_29 went from ~40 instructions + 4 branches to 17 straight-line (ldp of ctx).
+     Strings "test build 10", CMake "SpyroNX test 10" 0.0.10. Kit README draft project\switch\kit_readme_test10.txt.
+     Full build started (build10.log).
+     TEST 10 BUILT (2026-12-04 18:02, clean - no errors/warnings): spyronx.nro 62,122,181 bytes, SHA-256 A33D0008...;
+     ELF 70.0 MB (test 9: 77.2 MB - ~7 MB of fold-check code gone from stack accesses). Checked in the ELF:
+     ResolutionScale() returns 0x3F2AAAAB (0.6667 = 480/720); guest_clock_base_, ProfSampler, WriteProfile present.
+     ELF kept as project\switch\game\out\spyronx_test10.elf (for its profile). Kit Desktop\SpyroNX test 10\ (README +
+     SpyroRecomp\spyronx.nro). NOT on the SD yet - asked the user.
+     COPIED TEST 10 TO THE SD on the user's yes (2026-12-04): spyronx.nro VERIFIED by read-back after 42 s (A33D0008...).
+     Waiting for the user's run; then copy-from-switch.ps1, and profile_report.py <sd_logsN>\profile.txt out\spyronx_test10.elf.
+     TEST 10 RESULTS (user's run 2026-12-04, sd_logs11: spyronx_019.log + spyronx_020.log, profile.txt ->
+     profile_report.txt, ELF out\spyronx_test10.elf, loaded at 0x49d9a0f000):
+     - 1020 MHz: 17.3 fps avg in a busy section (~14-18 there; ~400 draws ~61 ms), 24-26 in lighter areas
+       (216-233 draws). 1785 MHz: 25.8 avg (20-30). ~10% faster than test 9 at the same draw counts.
+     - 480p made NO difference (as predicted): GPU wait ~0.17 ms a frame - CPU-bound. User: back to 720p.
+     - Run 019 ended without a quit line after a suspend (closed from HOME? or a crash - not known; Atmosphere
+       crash reports would be in /atmosphere/crash_reports on the SD). Run 020 quit normally.
+     - Profile (119,521 samples; 6000 stacks kept, 84,219 samples with a new stack after the limit): game code
+       66.5%, plume 14.1%, other host 9.9%, waiting 9.0%. svcArbitrateLock 3.9% + Unlock 1.4%: the stacks name it -
+       newlib's MALLOC LOCK (_malloc_r/_free_r/_memalign_r -> __malloc_lock -> RMutex), not the clock (test 10's
+       lock-free clock did not remove the waits). 86% of the game thread's malloc-lock samples came from plume
+       TextureLookup's per-call std::vector<LevelLocation> (alloc + free per texture lookup), the rest mostly the
+       SDK InputSystem::RefreshDevices (called per input poll). SampleHash 2.4% (texture re-check 1277 /
+       vertex cache 1062 samples), GuestReadable 1.2% (std::map walk + thread_local calls), the investigation
+       s_seen unordered_set insert 0.3% (ran before the early returns).
+     TEST 11 (user 2026-12-04: "tell me what fps i was getting and optimize more. also bring this back to 720p"):
+     1. 720p again: spyro_settings.cpp ResolutionScale() returns 1.0 on __SWITCH__.
+     2. Malloc lock: TextureLookup's levels vector is a reused static (no alloc per lookup); SDK input_system.cpp
+        [spyro recomp] RefreshDevices() on the Switch at most every 500 ms once devices exist.
+     3. Texture lookup: 1024-entry shared table (TextureSlotMemo, keyed by object + fetch words) behind the
+        per-slot memo, cleared via texture_gen (bumped per frame, on upload, on UnmapGeneration change);
+        on the Switch a texture whose content has not changed for 300+ frames is content-checked every 4th frame
+        (staggered by key) instead of every frame; the s_seen investigation set moved past the early returns.
+     4. Vertex cache: a source already marked animated (changes >= 3) is no longer fully hashed on every draw
+        (the hash was thrown away); a source spot-checked once this frame is not re-sampled by later draws in the
+        same frame (Source::checked_frame, like full_frame).
+     5. GuestReadable (Linux / Switch branch): one thread_local block, and the last hit region checked before the
+        std::map walk.
+     Not done: index range cache (would need a hash of the indices = the scan itself; IndexRange is NEON already).
+     ACCIDENT while bumping strings (fixed): a PowerShell replace list of ONE pair was flattened into two strings,
+     so $p[0]/$p[1] were single characters - main_switch.cpp got every "t" -> "e", switch_stats.cpp every "(" -> "t".
+     Recovered both from the session transcript (last full snapshot + later Edits + the test 10 PowerShell edit
+     replayed); VERIFIED exact: the recovered files with the same damage applied equal the damaged files byte for
+     byte. Then bumped safely (python, exact counts). LESSON: never build PowerShell nested arrays with one pair -
+     use python with asserted counts.
+     Strings "test build 11", CMake "SpyroNX test 11" 0.0.11. Full build started (build11.log).
+     TEST 11 BUILT (2026-12-04 18:23, clean - 9 steps, no errors/warnings; the PCH did not change so only the edited
+     files rebuilt): spyronx.nro 62,122,181 bytes (same size as test 10 - page-aligned segments), SHA-256 CDCC4CF2...;
+     ELF 70,039,600 kept as out\spyronx_test11.elf. Checked in the ELF: spyro::ResolutionScale() = fmov s0, #1.0
+     (720p); "SpyroNX test build 11" strings. Kit Desktop\SpyroNX test 11\ (README from
+     project\switch\kit_readme_test11.txt + SpyroRecomp\spyronx.nro). NOT on the SD yet - asked the user.
+     COPIED TEST 11 TO THE SD on the user's yes (2026-12-04): spyronx.nro VERIFIED by read-back after 41 s (CDCC4CF2...).
+     Waiting for the user's run; then copy-from-switch.ps1, and profile_report.py <sd_logsN>\profile.txt out\spyronx_test11.elf.
+     SYS-CLK INSTALLED (user 2026-12-04: "download sysclock and put it on my switch" - the user's own exception to
+     "nothing downloaded leaves TOOLS" for this): official retronx-team/sys-clk 2.0.2 (released 2026-11-29,
+     "recompiled for support on the latest firmwares"), sys-clk-2.0.2.zip 3,478,437 bytes, SHA-256 E22506D2... =
+     GitHub's published asset digest. Kept in TOOLS\switch\sys-clk-2.0.2\ (zip\, sd\ = extracted SD layout,
+     source-read\clock_manager.cpp read only). Copied with the new project\switch\copy-to-sd.ps1 (any SD path; copies
+     the local folder at the first missing level; every file read back + SHA-256): /atmosphere/contents/
+     00FF0000636C6BFF/exefs.nsp + flags/boot2.flag, /switch/sys-clk-manager.nro, /switch/.overlays/sys-clk-overlay.ovl
+     (needs Tesla/nx-ovlloader - NOT installed), /config/sys-clk/config.ini.template - all VERIFIED. Needs a reboot
+     (power menu Restart reloads Atmosphere via reboot_payload). Before this the SD had no /atmosphere/contents.
+     sys-clk vs our Minus+ZR clock toggle (clock_manager.cpp 2.0.2): with NO profile/override for the title, Tick sets
+     nothing; it only calls Board::ResetToStock() on title or docked/handheld change (stock docked = 1020 CPU, which
+     the app sets at start anyway). WITH a profile for the hijacked game's title ID (or a global override from the
+     manager/overlay), sys-clk re-applies its clock within ~300 ms of any change, so Minus+ZR would be undone.
+     Crash reports on the SD (/atmosphere/crash_reports, title 0100eb901040a000): all from 2026-12-03 20:23-21:47
+     (early test start-up faults); NONE for test 10 run 019 (2026-12-04 18:05) -> that run most likely was closed,
+     not crashed.
+     OVERLAY MENU INSTALLED (user 2026-12-04: "Yes, install it" - the Tesla overlay menu, so sys-clk's overlay works).
+     The original WerWolv Tesla-Menu 1.2.3 / nx-ovlloader 1.0.7 are from 2023 (before HOS 21/23 changed overlay
+     memory); used the maintained Tesla-compatible stack instead: Ultrahand Overlay v2.6.4 (ppkantorski, 2026-12-02)
+     full SD package sdout.zip 999,676 bytes, SHA-256 2F58D8AD... = GitHub's asset digest; it bundles nx-ovlloader
+     (ppkantorski fork, HOS 23 default heap 6 MB) + nx-ovlreloader. Kept in TOOLS\switch\overlay-menu\ultrahand-2.6.4\
+     (zip\, sd\; readme-read\ = the two READMEs). Copied 39 of 43 files with copy-to-sd.ps1, all VERIFIED by read-back:
+     /atmosphere/contents/420000000007E51A (loader: exefs.nsp, toolbox.json, flags/boot2.flag), /420000000007E51B
+     (reloader), /switch/.overlays/ovlmenu.ovl, /switch/Ultrahand-Reload/, /config/ultrahand/ (lang, sounds, themes,
+     wallpaper, updater payload, NTP_SYNC_PENDING.flag = one-time pool.ntp.org sync on Ultrahand's first download only).
+     LEFT OUT: atmosphere/exefs_patches/audio_mastervolume/*.ips (optional patch of the system audio module for 150%
+     volume - not asked for). Open: ZL+ZR+DDown (Ultrahand default) or the Tesla combo L+DDown+RS. Needs a reboot.
+     If SpyroNX ever fails to start after this, first suspect: remove /atmosphere/contents/420000000007E51A/flags/boot2.flag.
+     copy-to-sd.ps1 fix: the first run sent some config/ultrahand pieces twice (the folder copy was still running in
+     the background when the next file looked at the SD); harmless (same content, SD listing clean), now skips files
+     inside a folder already being copied.
+     SYS-CLK "NOT PROPERLY INSTALLED" (user 2026-12-04, after a reboot; they had clicked "copy" on several Windows
+     pop-ups during the installs). Findings so far (all read-only):
+     - Pop-ups: the shell ignores "yes to all" for MTP. The install pop-ups were the duplicate Ultrahand copies
+       (none touched sys-clk's files; all 39 + 5 files verified by hash). A later pop-up came from my read-back
+       script copying config/ultrahand/config.ini and config/tesla/config.ini into ONE local folder (fixed:
+       scratchpad get_sd.ps1 keeps the SD path per file).
+     - SD after the reboot: sys-clk files in place, exefs.nsp byte-identical to the download; Ultrahand RAN (wrote
+       config/ultrahand/*.ini, config/tesla/config.ini, switch/.packages) -> nx-ovlloader's boot2 works, so the
+       folder/archive-bit cause from sys-clk issue #105 is unlikely (same MTP path made both folders). Ultrahand
+       rewrote the Tesla combo to ZL+ZR+DDOWN (the L+DDown+RS combo I told the user does not apply). No new crash
+       reports (newest still 2026-12-03).
+     - Firmware: all binaries (sys-clk sysmodule NSO, manager, overlay, nx-ovlloader, ovlmenu, our spyronx.nro) carry
+       libnx 4.10+'s 'LNY2' crt0 marker (issue/PR #115: older builds crash on HOS 23.x) -> not that.
+     - sys-clk 2.0.2 main.cpp: Board::Initialize opens clkrst/pcv, apmExt, psm, tc, max17050, tmp451 (+ spl);
+       any failure throws, is caught, logged ONLY if /config/sys-clk/log.flag exists, and the sysmodule exits
+       quietly (no crash report) -> matches the evidence. Next: log.flag (needs the user's yes), reboot, read
+       /config/sys-clk/log.txt.
+     LOG FLAG ADDED on the user's yes (2026-12-04): empty /config/sys-clk/log.flag (from project\switch\game\out\
+     sd_write\), VERIFIED. Waiting for: restart, open sys-clk manager once, then read /config/sys-clk/log.txt.
+     SYS-CLK WORKS (user 2026-12-04, after the restart with log.flag; cause of the first failure unknown - log.txt not
+     read yet). User asked for an FPS counter: sys-clk has none (retronx + ppkantorski READMEs); Status Monitor
+     Overlay shows FPS only with SaltyNX, which hooks NVN/EGL/Vulkan presents in games - SpyroNX presents through
+     deko3d, so it would very likely show nothing, and SaltyNX injects into every game process (risky for our
+     memory layout). Offered: an FPS counter inside SpyroNX itself (it already measures fps), off by default.
+
+     TEST 11 OVERCLOCKED RUN (sd_logs12 run 025 + sd_sysclk_log\config\sys-clk\log.txt, 2026-12-04): the user's
+     sys-clk profile for 0100EB901040A000 (docked cpu 1581 / gpu 768 / mem 1065 - mem BELOW stock 1600) fought our
+     watchdog (SetMhz(1020) at start + every 0.5 s): 703 CPU sets in sys-clk's log; run 025 averaged 21.8 fps.
+     sys-clk 2.0.2 re-applies a profile/override whenever the clock differs (300 ms poll); with no profile it only
+     resets on title/profile change. User: "it felt smooth".
+     INTRO VIDEOS (run 025 [plume/hitch]): during menus 0x11/0x09/0x12 every frame had "textures 32.6, decode 32.4
+     x3" = the Bink movies' three 8-bit planes (Y 1280x720) decoded block by block (TiledOffset + 1-byte memcpy +
+     SwapBlock per texel) - 32 ms of a ~100 ms frame at 1020 MHz; the game thread was ~100% busy (Bink decode in
+     guest code = most of "outside plume" 68 ms). Main menu background (XEN_004.VID) same.
+     TEST 12 (2026-12-04, user: FPS counter toggle, Back must exit Recomp Settings, no auto-boot bot, videos):
+     - main_switch.cpp: NO clock writes any more (start SetMhz + watchdog removed); CPU/GPU/EMC read via clkrst
+       sessions (PcvModuleId_GPU / PcvModuleId_EMC = 0x40000039); s.boost = measured CPU > 1100 (kOverclockedMhz) ->
+       stats bucket 1 "overclocked"; clock changes logged (first 20); Minus+ZR kept (from the measured clock, s.raised
+       -> 1020 on quit only if we raised it). 5 s log line appends "| GPU x MHz, memory y MHz | movie pictures z a
+       second" (fps_by_run.py regex unchanged). SPYRO_AUTOBOOT: unsetenv after LoadEnvFile (logged if it was set) -
+       the SD's old env.txt still has it; kit env.txt is comments only. Report line "env:" removed.
+     - Back bug: spyro_hooks.cpp RecompMenuRowEvent returned early for IsButtonRow(row) - on the Switch the Back row
+       index (kMenuRows) == kAchievements, so Back was swallowed. Now only for row < kNumSettings.
+     - FPS counter: Switch-only SettingId kFpsCounter (index 3, "fps_counter", Off/On, default Off), kNumSettings 14,
+       kMenuRows 4. plume_renderer.cpp BuildFpsCounter (Switch): counts shown frames, updates every 0.5 s, draws
+       "NN FPS" at the picture's top-left (+16 px) with a built-in 5x7 font at 3x in an alpha8 ui texture (252x24,
+       cells 18x24) + a 0x99000000 box, via spyro::ui (first ui drawing on the Switch - NOT verified there yet).
+     - xenos_texture.cpp DecodeLevel: copies RUNS of blocks (linear: whole row; tiled: TiledRun = min(8, 16/bpp)
+       blocks, from a column multiple of it - verified in Python vs TiledOffset for bpp 1-16, 795200 positions, 0
+       mismatches, double run breaks). Output identical (blocks past extent zeroed, row padding zeroed - the controls
+       hash covers padding). PC test (scratchpad decode_test.cpp vs the old code): 4000 random cases 0 mismatches,
+       1280x720 8-bit tiled 3.20 -> 0.40 ms. plume reuses one static decode buffer.
+     - switch_stats: plume calls MarkVideoFrame when it uploads a k_8 texture >= 640 wide; Period::video_frames; the
+       profiler has a 2nd set sampled while movies play outside the level -> logs/profile_video.txt (set 0 stays
+       profile.txt; samples split by SetOverclocked). WriteProfile(path, video_path).
+     - Version: "test build 12", CMake "SpyroNX test 12" / 0.0.12 (Python, asserted counts). Built clean (all changed
+       files rebuilt), LNY2 present, ELF kept as out\spyronx_test12.elf. Kit: Desktop\SpyroNX test 12\ (README +
+       SpyroRecomp\spyronx.nro EC75C35D... + env.txt). NOT on the SD yet (needs the user's yes; offer env.txt too).
+     - Told the user: docked_mem=1065 in their sys-clk config.ini is below stock 1600 (likely slows the game).
+     TEST 12 ON THE SD (user's yes "Yes, copy both", 2026-12-04): /switch/SpyroRecomp/spyronx.nro (EC75C35D...) and
+     env.txt (comments only, 61DC44F3...) copied with copy-to-switch.ps1, both VERIFIED by read-back SHA-256. Waiting
+     for the user's run (videos, FPS counter + Back in Recomp Settings, sys-clk overclock play).
+     TEST 12 RUN (sd_logs13 run 027 + recomp_settings.ini, 2026-12-04): user "i don't see the fps counter".
+     - fps_counter = On was saved (19:40:23). Cause: on the Switch spyro::achievements::BuildOverlay is the EMPTY stub in
+       stubs_switch.cpp - the real one is what calls ui::BeginFrame. So g_width/g_height stayed 0 -> every command's
+       default clip (0,0,0,0) -> DrawUi skipped all; and g_draw was never cleared -> the counter's quads piled up every
+       frame (slow leak while On). No "[spyro/ui]" line in the log proved BeginFrame/LoadFonts never ran.
+     - Back works (requested menu state 0x17 from 0x22, several times). No clock fight: CPU 1020 -> 1581 -> 1785,
+       memory 1065 -> 1600 at 19:39:19 (user changed the sys-clk profile). Level at 1785 / mem 1600: 29.7 fps avg (64%
+       30-60, 36% 20-30, 1288 frames). Videos at 1581-1785: 26-34 fps (menu 0x04/0x11), "movie pictures" 22-34 a
+       second; main menu (XEN_004, 50 fps movie) 26 a second at a 30 fps cap. profile_video.txt recorded (not read yet).
+     - Shader check: ui_overlay.hlsl inputs are vk::location 0/4/8 = the pipeline's input-element locations; the
+       deko3d backend binds attribs[e.location] -> consistent.
+     TEST 13 (2026-12-04): stubs_switch.cpp achievements::BuildOverlay now calls ui::BeginFrame(window_w, window_h)
+     (FontFiles is {} on the Switch -> LoadFonts only warns, no atlas). Version strings "test build 13" / CMake
+     "SpyroNX test 13" 0.0.13 (Python, asserted counts). Built clean, LNY2 present, ELF out\spyronx_test13.elf. Kit
+     Desktop\SpyroNX test 13\ (README + SpyroRecomp\spyronx.nro). NOT on the SD yet (needs the user's yes).
+     TEST 13 ON THE SD (user's yes "Yes, copy it", 2026-12-04): /switch/SpyroRecomp/spyronx.nro (5458E001...) copied with
+     copy-to-switch.ps1, VERIFIED by read-back SHA-256. Waiting for the user's run (FPS counter should show; setting still On).

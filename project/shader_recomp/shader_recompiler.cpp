@@ -1117,7 +1117,12 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
     const auto constantTableContainer = reinterpret_cast<const ConstantTableContainer*>(shaderData + shaderContainer->constantTableOffset);
     constantTableData = reinterpret_cast<const uint8_t*>(&constantTableContainer->constantTable);
 
-    out += "#ifdef __spirv__\n\n";
+    // [Spyro] three ways to reach the constants: SPYRO_DEKO3D (the Switch, WORK_LOG 167: plain
+    // arrays in uniform buffers b0-b2, declared by shader_common.h, with each named constant a
+    // macro on its index - dxc's SPIR-V output refuses the out-of-order packoffsets of the cbuffer
+    // variant), __spirv__ (Vulkan: buffer device addresses) and the cbuffer variant (D3D12).
+    std::string deko3dDefines;
+    out += "#if defined(SPYRO_DEKO3D)\n\n@@SPYRO_DEKO3D_DEFINES@@\n#elif defined(__spirv__)\n\n";
 
 #ifdef UNLEASHED_RECOMP
     bool isMetaInstancer = false;
@@ -1160,11 +1165,15 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
 
                 println("#define {}(INDEX) select((INDEX) < {}, vk::RawBufferLoad<float4>(g_PushConstants.{}ShaderConstants + ({} + min(INDEX, {})) * 16, 0x10), 0.0)",
                     constantName, tailCount, shaderName, constantInfo->registerIndex.get(), tailCount - 1);
+                fmt::format_to(std::back_inserter(deko3dDefines), "#define {}(INDEX) select((INDEX) < {}, g_{}ShaderConstants[{} + min(INDEX, {})], 0.0)\n",
+                    constantName, tailCount, shaderName, constantInfo->registerIndex.get(), tailCount - 1);
             }
             else
             {
                 println("#define {} vk::RawBufferLoad<float4>(g_PushConstants.{}ShaderConstants + {}, 0x10)",
                     constantName, shaderName, constantInfo->registerIndex * 16);
+                fmt::format_to(std::back_inserter(deko3dDefines), "#define {} g_{}ShaderConstants[{}]\n",
+                    constantName, shaderName, constantInfo->registerIndex.get());
             }
             
             for (uint16_t j = 0; j < constantInfo->registerCount; j++)
@@ -1179,10 +1188,14 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
             {
                 println("#define {}_Texture{}DescriptorIndex vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + {})",
                     constantName, TEXTURE_DIMENSIONS[j], j * 64 + constantInfo->registerIndex * 4);
+                fmt::format_to(std::back_inserter(deko3dDefines), "#define {}_Texture{}DescriptorIndex g_SharedConstants[{}].{}\n",
+                    constantName, TEXTURE_DIMENSIONS[j], j * 4 + constantInfo->registerIndex / 4, SWIZZLES[constantInfo->registerIndex % 4]);
             }
 
             println("#define {}_SamplerDescriptorIndex vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + {})",
                 constantName, std::size(TEXTURE_DIMENSIONS) * 64 + constantInfo->registerIndex * 4);
+            fmt::format_to(std::back_inserter(deko3dDefines), "#define {}_SamplerDescriptorIndex g_SharedConstants[{}].{}\n",
+                constantName, 4 * std::size(TEXTURE_DIMENSIONS) + constantInfo->registerIndex / 4, SWIZZLES[constantInfo->registerIndex % 4]);
 
             samplers.emplace(constantInfo->registerIndex, constantName);
             break;
@@ -1249,6 +1262,13 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
     out += "};\n\n";
 
     out += "#endif\n";
+
+    {
+        static constexpr std::string_view kPlaceholder = "@@SPYRO_DEKO3D_DEFINES@@";
+        size_t at = out.find(kPlaceholder);
+        if (at != std::string::npos)
+            out.replace(at, kPlaceholder.size(), deko3dDefines);
+    }
 
     for (uint32_t i = 0; i < constantTableContainer->constantTable.constants; i++)
     {

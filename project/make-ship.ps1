@@ -74,7 +74,7 @@ foreach ($p in "rexglue-sdk", "plume") {
 }
 # Toolchain scripts (the toolchain itself is downloaded by them).
 foreach ($f in "env.ps1", "README.md") { Copy-To "$tools\$f" "$repo\TOOLS\$f" }
-foreach ($f in "fetch-binaries.ps1", "fetch-sources.ps1", "fix-symlinks.ps1", "portable-msvc.py") {
+foreach ($f in "fetch-binaries.ps1", "fetch-sources.ps1", "fix-symlinks.ps1", "portable-msvc.py", "fetch-devkitpro.py") {
     Copy-To "$tools\_scripts\$f" "$repo\TOOLS\_scripts\$f"
 }
 Copy-To "$template\apply-patches.ps1" "$repo\TOOLS\_scripts\apply-patches.ps1"
@@ -83,6 +83,12 @@ foreach ($f in "kxe_unpack.cpp", "build.ps1", "run.ps1") { Copy-To "$tools\kxe\$
 # Linux cross-compile scripts (WORK_LOG 158): toolchain file, sysroot extractor, pkg-config source.
 foreach ($f in "toolchain-x86_64-linux.cmake", "extract_sysroot.py", "pkgconfig\pkg-config.cpp", "pkgconfig\build.ps1") {
     Copy-To "$tools\linux\$f" "$repo\TOOLS\linux\$f"
+}
+# Switch port (WORK_LOG 165): toolchain file + start-files spec, and project\switch without build output.
+foreach ($f in "toolchain-switch.cmake", "switch-start.specs") { Copy-To "$tools\switch\$f" "$repo\TOOLS\switch\$f" }
+if (Test-Path "$project\switch") {
+    Get-ChildItem "$project\switch" -Recurse -File | Where-Object { $_.FullName -notmatch '\\out\\' } |
+        ForEach-Object { Copy-To $_.FullName ($_.FullName.Replace("$project\switch", "$repo\project\switch")) }
 }
 # Project sources.
 foreach ($f in "PLAY.bat", "CAMERA-TEST.bat", "TEST-ACHIEVEMENT-POPUP.bat", "run-game.ps1", "make-ship.ps1",

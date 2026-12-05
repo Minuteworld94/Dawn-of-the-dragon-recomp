@@ -245,8 +245,36 @@ Milestone 2 = title screen through our own renderer with no Xenia GPU code linke
 See the bottom of READ_WHEN_YOU_LOSE_CONTEXT_WORK_LOG.txt for the latest entries. The dated
 paragraphs further down are history (oldest first); THIS block is the current state.
 
-=== CURRENT STATE (updated 2026-11-22) ===
-NATIVE LINUX PORT IN PROGRESS (user's goal: full native Linux build for their Steam Deck; NOT Proton; Linux
+=== CURRENT STATE (updated 2026-12-04) ===
+SWITCH 1 PORT STARTED (WORK_LOG 165; user's console: original unpatched Switch, Atmosphere via RCM jig, no
+  sys-clk, 720p TV). Phases: 1 toolchain + probe (DONE: 3189 MB in title takeover, 4 GB-window memory placement
+  via code memory works, CPU 6.2x slower than the PC at 1.02 GHz / 3.6x at 1.785 GHz), 2 speed check without
+  graphics (WORK_LOG 166: project\switch\game -> spyronx.nro via build-game.ps1; RUNS on the Switch - whole game
+  without drawing, ~4 min, no crash; Avalar level CPU-only ~18 fps at 1020 MHz, ~30 fps at 1785 MHz; loading
+  ~2 min; boost mode starves the GPU, so 1785 needs sys-clk or the app setting clocks itself), 3 deko3d backend
+  for plume (WORK_LOG 167: IN TESTING - tests 3-5 fixed start-up faults and a green screen; TEST 6 REACHED GAMEPLAY (10 fps at
+  1020 MHz, upside down); test 7 = Y flip in the shaders, 3 settings, no Quit to Desktop, Xbox buttons in play, 1785 MHz,
+  timing in the log; test 7 ran 16-20 fps in the level but sped up = guest clock 52x fast (libnx clock_getres 52 ns, fixed in clock_posix.cpp); TEST 8 = that fix (normal speed, 16-20 fps at 1785);
+  goal from the user: a locked 30 at the normal 1020 MHz (later 40-60 overclocked); TEST 9 (faster guest memory access,
+  plume texture memo, game-thread profiler, starts at 1020): 18.3 fps avg at 1020 (26-28 with ~200 draws, 12-14
+  with ~400), ~25-30% faster per clock than test 8; profile = flat game code + a contended lock (WORK_LOG 167);
+  analyse profiles with project\switch\profile_report.py; TEST 10 = 480p (tried at the user's request), stack-walking profiler,
+  lock-free guest clock, stack accesses without the fold check: 17.3 fps avg at 1020 in a busy part, 25.8 at 1785, ~10%
+  faster than test 9, 480p no gain (CPU-bound); profile named newlib's MALLOC LOCK as the contended lock; TEST 11 (2026-12-04,
+  run: 20.5 fps at 1020, 28.8 at 1785; sys-clk 2.0.2 + Ultrahand overlay menu (with nx-ovlloader) on the SD at the user's request; the user's sys-clk profile fought our 1020 watchdog) = BACK TO 720p, malloc-lock callers removed (TextureLookup vector,
+  SDK input refresh), shared texture table + staggered re-check, vertex-cache and GuestReadable shortcuts - project\switch\game\source\plume_deko3d.cpp +
+  Switch branches in plume_renderer.cpp; shaders = project\switch\shaders\build_switch_shaders.py ->
+  project\run\switch_shaders\spyro_shaders_nx.bin, game-derived, never in TOOLS / repo / release; kits
+  Desktop\SpyroNX test N\: nro (+ that pack) go in /switch/SpyroRecomp/), 4 polish. USER'S SWITCH RULE (2026-12-03): "bog standard as what came on
+  the 360" - NO graphical enhancements; 720p only; MSAA OFF ENTIRELY (user, after test 6); TEST 12 (2026-12-04, run: 29.7 fps at 1785 + mem 1600, videos 26-34 fps overclocked, Back OK, FPS counter NOT shown - the Switch's empty achievements stub never started the ui frame; TEST 13 = that fix, on the SD, verified; waiting for the user's run) =
+  no clock writes (sys-clk decides; stats split by measured clock), FPS counter toggle (off by default), Back fixed in Recomp Settings,
+  auto-boot bot ignored, ~8x faster texture decode for the Bink movie planes, movie profile (logs/profile_video.txt). Recomp Settings shows ONLY VSync, Bloom,
+  Lock-on camera, FPS counter (spyro_settings __SWITCH__: kMenuRows = 4, the rest fixed at the 360's value, Frame rate 30 FPS); no Quit to
+  Desktop; buttons: Switch letters in menus, Xbox positions in gameplay. The user reads results by plugging the Switch in over USB (MTP "Nintendo Switch"). devkitPro portable in TOOLS\devkitpro
+  (TOOLS\_scripts\fetch-devkitpro.py), our toolchain TOOLS\switch\toolchain-switch.cmake (no MSYS2), sources in
+  project\switch (probe\, build-probe.ps1, send-probe.ps1, README.md). User rule: NOTHING downloaded may leave
+  TOOLS. PC speed-test baseline (Ryzen 9 7900X): guest_cache 227.8 ms, guest_memory 108.5, float 3.2, memcpy 34.2.
+NATIVE LINUX PORT (released as v0.2.6-prealpha-linux; resolution-change softlock on the Deck still open) (user's goal: full native Linux build for their Steam Deck; NOT Proton; Linux
   build = plume on its Vulkan backend only, no Xenos renderers; tools go in TOOLS). WORK_LOG 156-157:
   DONE: plume Vulkan backend works (on Windows: env SPYRO_PLUMEVK=1 - verified identical to D3D12, 60 fps);
   Windows-only code moved behind src\spyro_platform (Linux = SDL3); Linux CMake branches; 2 small SDK edits
@@ -275,7 +303,10 @@ NATIVE LINUX PORT IN PROGRESS (user's goal: full native Linux build for their St
   REMEMBER: guest address -> host pointer differs per OS only for 0xE0000000+ (Windows +0x1000, Linux +0).
   Linux-only settings (WORK_LOG 159): Resolution 800p, Aspect ratio 16:9 / 16:10 (Vert+ via sub_823B31C8
   hook), defaults 800p / 16:10 / Borderless.
-LATEST RELEASE: Pre-alpha 2.5 hotfix (button icons), tag v0.2.5-prealpha-hotfix, commit 1631972
+LATEST RELEASE: Pre-alpha 2.6 LINUX (first native Linux / Steam Deck build), tag v0.2.6-prealpha-linux,
+  commit b82c95c (WORK_LOG 164) - PUBLISHED 2026-11-25T00:23Z (prerelease; assets: the Linux tar.gz + the
+  2.5 hotfix Windows zip the user attached too). Windows build not re-released (2.5 hotfix stays).
+  Before it: Pre-alpha 2.5 hotfix (button icons), tag v0.2.5-prealpha-hotfix, commit 1631972
   (WORK_LOG 154-155) - pushed + release page opened 11-20; the user attaches the zip and publishes (check
   with the GitHub API when they say so).
   Before it: 2.5 "the (VERY experimental) keyboard and mouse update", tag v0.2.5-prealpha, commit 5be1810
@@ -346,7 +377,8 @@ WORKING RULES LEARNED THE HARD WAY:
     [-Camera "ex,ey,ez,lx,ly,lz"]. Snapshots in run\tests: testuser_base (level 1),
     testuser_level2_slot1 (level 2), testuser_avalar (level 3). Never the player's own saves.
   - Pushing to GitHub: clone to the scratchpad, robocopy /MIR ship\repo over it, commit as
-    Minuteworld94 <Minuteworld94@users.noreply.github.com>, push with GCM_INTERACTIVE=always,
+    Minuteworld94 <Minuteworld94@users.noreply.github.com> (message file written WITHOUT a BOM:
+    [IO.File]::WriteAllText, not Set-Content -Encoding utf8), push with GCM_INTERACTIVE=always,
     GIT_TERMINAL_PROMPT=1, GCM_GUI_PROMPT=true. Then open the pre-filled releases/new link
     (ship\RELEASE_LINK.txt); the user attaches the zip and publishes.
   - make-ship.ps1 passes -c safe.directory=* to git (the TOOLS\src repos belong to the pre-reinstall

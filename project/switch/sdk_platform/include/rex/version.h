@@ -1,0 +1,24 @@
+#pragma once
+
+// The Switch build's copy of the header CMake generates for the SDK's own builds (WORK_LOG 166).
+#define REXGLUE_VERSION_MAJOR 0
+#define REXGLUE_VERSION_MINOR 10
+#define REXGLUE_VERSION_PATCH 0
+#define REXGLUE_VERSION_TWEAK 0
+#define REXGLUE_VERSION_STRING "0.10.0.0-dev.unknown"
+#define REXGLUE_VERSION_NUMERIC "0.10.0.0"
+#define REXGLUE_VERSION_FLOOR "0.10.0"
+#define REXGLUE_VERSION_CHANNEL "dev"
+
+#define REXGLUE_BUILD_PLATFORM "switch-arm64"
+#define REXGLUE_BUILD_TIMESTAMP "switch"
+#ifndef REXGLUE_BUILD_CONFIG
+#define REXGLUE_BUILD_CONFIG "Release"
+#endif
+
+#define REXGLUE_BUILD_TITLE \
+  "[rexglue-v" REXGLUE_VERSION_STRING "-" REXGLUE_BUILD_CONFIG "]"
+
+#define REXGLUE_BUILD_STAMP \
+  "build: rexglue-v" REXGLUE_VERSION_STRING "-" REXGLUE_BUILD_PLATFORM \
+  "-" REXGLUE_BUILD_CONFIG "@" REXGLUE_BUILD_TIMESTAMP

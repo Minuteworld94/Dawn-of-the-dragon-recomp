@@ -1,5 +1,6 @@
 #include "xenos_texture.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace spyro::xenos {
@@ -183,26 +184,62 @@ bool LocateLevel(const TextureInfo& info, const FormatInfo& fmt, uint32_t level,
   return true;
 }
 
+namespace {
+
+// Blocks of a tiled surface's row stored one after another, from a block column that is a multiple
+// of this: 16-byte runs, 8 blocks at most. Checked against TiledOffset for every block of 1-16 byte
+// formats at several pitches (test 12, WORK_LOG 167), and twice this would break.
+uint32_t TiledRun(uint32_t block_bytes) { return block_bytes >= 16 ? 1 : std::min(8u, 16 / block_bytes); }
+
+// SwapBlock over `bytes` of whole blocks: blocks smaller than the swap unit stay as they are, as
+// SwapBlock leaves them.
+void SwapBlocks(uint8_t* p, uint32_t bytes, uint32_t block_bytes, uint32_t endian) {
+  uint32_t unit = endian == 1 ? 2 : endian == 2 || endian == 3 ? 4 : 0;
+  if (unit && block_bytes >= unit) SwapBlock(p, bytes, endian);
+}
+
+}  // namespace
+
 bool DecodeLevel(const uint8_t* data, const TextureInfo& info, const FormatInfo& fmt, const LevelLocation& loc,
                  uint32_t width_blocks, uint32_t height_blocks, std::vector<uint8_t>& out, uint32_t& row_pitch) {
   if (!fmt.supported || info.dimension != 1) return false;
   const uint8_t* src = data + loc.offset;
-  uint32_t row_bytes = width_blocks * fmt.block_bytes;
+  const uint32_t bb = fmt.block_bytes, row_bytes = width_blocks * bb;
   row_pitch = (row_bytes + 255) & ~255u;
-  out.assign(size_t(row_pitch) * height_blocks, 0);
-  // Blocks past what the guest stores for this level (the host mip can be a block bigger when
-  // the base size isn't a multiple of 4) stay zero.
+  out.resize(size_t(row_pitch) * height_blocks);  // every byte written below (padding zeroed)
+  // Bytes readable from src; blocks past them (the host mip can be a block bigger when the base
+  // size isn't a multiple of 4) are zero.
+  const uint64_t avail = loc.extent - loc.offset;
+  // Test 12 (WORK_LOG 167): runs of blocks that are one after another in the guest data are copied
+  // at once - a whole row when linear, TiledRun blocks when tiled - instead of block by block (one
+  // address calculation and copy per byte for 8-bit textures: the intro videos' three 8-bit planes
+  // took 32 ms a frame on the Switch). Same output as before, byte for byte.
+  const uint32_t run = info.tiled ? TiledRun(bb) : 0;
   for (uint32_t y = 0; y < height_blocks; ++y) {
     uint8_t* dst_row = out.data() + size_t(y) * row_pitch;
-    for (uint32_t x = 0; x < width_blocks; ++x) {
-      uint32_t sx = x + loc.x_blocks, sy = y + loc.y_blocks;
-      uint32_t off = info.tiled ? TiledOffset(sx, sy, loc.pitch_blocks, fmt.block_bytes)
-                                : (sy * loc.pitch_blocks + sx) * fmt.block_bytes;
-      if (loc.offset + off + fmt.block_bytes > loc.extent) continue;  // beyond what the guest stores
-      uint8_t* d = dst_row + x * fmt.block_bytes;
-      std::memcpy(d, src + off, fmt.block_bytes);
-      SwapBlock(d, fmt.block_bytes, info.endian);
+    const uint32_t sy = y + loc.y_blocks;
+    for (uint32_t x = 0; x < width_blocks;) {
+      const uint32_t sx = x + loc.x_blocks;
+      const uint32_t n = std::min(info.tiled ? run - sx % run : width_blocks, width_blocks - x);
+      const uint64_t off = info.tiled ? TiledOffset(sx, sy, loc.pitch_blocks, bb)
+                                      : (uint64_t(sy) * loc.pitch_blocks + sx) * bb;
+      uint8_t* d = dst_row + size_t(x) * bb;
+      if (off + uint64_t(n) * bb <= avail) {
+        std::memcpy(d, src + off, size_t(n) * bb);
+        SwapBlocks(d, n * bb, bb, info.endian);
+      } else {
+        for (uint32_t k = 0; k < n; ++k, d += bb) {
+          if (off + uint64_t(k + 1) * bb <= avail) {
+            std::memcpy(d, src + off + uint64_t(k) * bb, bb);
+            SwapBlocks(d, bb, bb, info.endian);
+          } else {
+            std::memset(d, 0, bb);  // beyond what the guest stores
+          }
+        }
+      }
+      x += n;
     }
+    std::memset(dst_row + row_bytes, 0, row_pitch - row_bytes);
   }
   return true;
 }

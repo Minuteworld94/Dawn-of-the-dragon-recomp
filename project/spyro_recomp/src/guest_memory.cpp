@@ -41,17 +41,33 @@ bool GuestReadable(const uint8_t* base, uint32_t addr, uint32_t len) {
 #else
   // Linux (WORK_LOG 156): the SDK's page query (/proc/self/maps), cached the same way. It reports
   // from the page of addr to the end of that mapping.
-  thread_local std::map<uint32_t, uint64_t> t_regions;
-  thread_local uint32_t t_generation = rex::memory::UnmapGeneration();
+  // One thread-local block (on the Switch each thread-local access is a call), and the region of
+  // the last hit checked before the map (the renderer asks several times per draw, mostly about
+  // the same region; the map walk was ~1% of the game thread in test 10, WORK_LOG 167).
+  struct Regions {
+    std::map<uint32_t, uint64_t> map;
+    uint32_t generation = rex::memory::UnmapGeneration();
+    uint32_t last_start = 0;
+    uint64_t last_end = 0;  // 0 = no last hit
+  };
+  thread_local Regions t;
+  Regions& r = t;
   uint32_t gen = rex::memory::UnmapGeneration();
-  if (gen != t_generation) {
-    t_generation = gen;
-    t_regions.clear();
+  if (gen != r.generation) {
+    r.generation = gen;
+    r.map.clear();
+    r.last_end = 0;
   }
-  if (auto it = t_regions.upper_bound(addr); it != t_regions.begin()) {
+  if (addr >= r.last_start && uint64_t(addr) + len <= r.last_end) return true;
+  if (auto it = r.map.upper_bound(addr); it != r.map.begin()) {
     --it;
-    if (addr >= it->first && uint64_t(addr) + len <= it->second) return true;
+    if (addr >= it->first && uint64_t(addr) + len <= it->second) {
+      r.last_start = it->first;
+      r.last_end = it->second;
+      return true;
+    }
   }
+  std::map<uint32_t, uint64_t>& t_regions = r.map;
   uint32_t page = addr & ~0xFFFu;
   size_t length = 0;
   rex::memory::PageAccess access = rex::memory::PageAccess::kNoAccess;

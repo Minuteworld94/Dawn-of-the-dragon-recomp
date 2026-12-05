@@ -88,6 +88,18 @@ int main(int argc, char** argv)
         return 0;
     }
 
+    // [Spyro] SpyroShaderRecomp --deko3d <directory> <output folder> <shader_common.h>: the Switch
+    // variant (WORK_LOG 167) - every container -> <HASH>.spv (SPYRO_DEKO3D SPIR-V) in the output
+    // folder + manifest.txt ("<HASH> <vs|ps> <specConstantsMask>" per line). project\switch\shaders\
+    // build_switch_shaders.py takes it from there (GLSL, uam, the Switch shader pack).
+    bool deko3d = false;
+    if (argc >= 5 && strcmp(argv[1], "--deko3d") == 0)
+    {
+        deko3d = true;
+        ++argv;
+        --argc;
+    }
+
     const char* input = argv[1];
     const char* output = argv[2];
 
@@ -168,6 +180,17 @@ int main(int argc, char** argv)
             }
 
             thread_local DxcCompiler dxcCompiler;
+            if (deko3d)
+            {
+                shader.spirv = dxcCompiler.compile(recompiler.out, recompiler.isPixelShader, false, true, true);
+                if (shader.spirv == nullptr)
+                {
+                    std::lock_guard lock(errorMutex);
+                    fmt::println("FAILED (deko3d): {} ({:016X})", shader.source, hashShaderPair.first);
+                }
+                ++progress;
+                return;
+            }
 #ifdef XENOS_RECOMP_DXIL
             shader.dxil = dxcCompiler.compile(recompiler.out, recompiler.isPixelShader, false, false);
 #endif
@@ -184,6 +207,26 @@ int main(int argc, char** argv)
             if ((currentProgress % 100) == 0)
                 fmt::println("Recompiling shaders... {}/{}", currentProgress, shaders.size());
         });
+
+    if (deko3d)
+    {
+        std::filesystem::create_directories(output);
+        std::string manifest;
+        size_t written = 0;
+        for (auto& [hash, shader] : shaders)
+        {
+            if (shader.spirv == nullptr)
+                continue;
+            std::string path = fmt::format("{}/{:016X}.spv", output, hash);
+            writeAllBytes(path.c_str(), shader.spirv->GetBufferPointer(), shader.spirv->GetBufferSize());
+            manifest += fmt::format("{:016X} {} {}\n", hash, shader.isPixelShader ? "ps" : "vs", shader.specConstantsMask);
+            ++written;
+        }
+        std::string manifestPath = fmt::format("{}/manifest.txt", output);
+        writeAllBytes(manifestPath.c_str(), manifest.data(), manifest.size());
+        fmt::println("deko3d SPIR-V: {} of {} shaders -> {}", written, shaders.size(), output);
+        return written == shaders.size() ? 0 : 1;
+    }
 
     CacheHeader header;
     std::vector<CacheEntry> entries;

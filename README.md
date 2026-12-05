@@ -45,6 +45,25 @@ Linux-only settings: Resolution **800p** (the Deck's 1280 x 800) and **Aspect ra
 game is closed. **Known issue:** changing Resolution in the game can freeze it on the Steam Deck -
 change it in `recomp_settings.ini` for now. See the `README.txt` in the download for more.
 
+### Nintendo Switch - the scuffed Switch port (very experimental)
+
+A homebrew build for a modded Switch (Atmosphere), made with devkitPro: the same recompiled game
+and plume renderer, drawing through deko3d. It plays the game as it came on the Xbox 360 - 720p,
+30 FPS, no MSAA, the original effects. Tested on an original (Erista) Switch, docked, at 720p.
+
+- **Speed**: with sys-clk at 1785 MHz CPU, 921 MHz GPU and 1600 MHz RAM it holds 30 fps where not
+  much is going on, and dips into the 20s (as low as 18) when a lot is. At the stock 1020 MHz CPU
+  it runs at about 20 fps.
+- **No sound yet.**
+- Start it through a game (hold **R** while starting any game, then pick SpyroNX in the Homebrew
+  Menu): it needs the full memory, which the album's Homebrew Menu does not have.
+- Recomp Settings shows only VSync, Bloom, Lock-on camera and an FPS counter.
+- **Files** in `/switch/SpyroRecomp/` on the SD card: `spyronx.nro`, your game's files in `game/`,
+  and `spyro_shaders_nx.bin` - the game's shaders converted for the Switch GPU. That file is made
+  on a PC from your own copy of the game (`project/switch/shaders/build_switch_shaders.py`) and is
+  never shared, so for now the Switch port is for people who can build it. See
+  [project/switch/README.md](project/switch/README.md).
+
 ### Settings
 
 PC settings live inside the game's own menus, under **Recomp Settings**:
@@ -209,6 +228,8 @@ The Linux build is made on Windows with clang + lld against the Steam Runtime 3 
 | `project/launcher` | `SpyroRecomp.exe` / Linux `SpyroRecomp` (`launcher_linux.cpp`, SDL3): game picker, ISO unpacker (XDVDFS), version check |
 | `project/spyro_recomp/src/spyro_platform.*` | What the game needs from the operating system (Windows / Linux) |
 | `TOOLS/linux` | Linux cross-compile toolchain file, sysroot extractor, a small pkg-config |
+| `project/switch` | The Nintendo Switch port: plume's deko3d backend (`plume_deko3d.cpp`), the Switch platform layer, the shader pack builder, SD card copy scripts |
+| `TOOLS/switch` | Switch toolchain file (devkitPro with plain CMake + Ninja) |
 | `project/shader_recomp` | SpyroShaderRecomp, a fork of XenosRecomp adapted to this game |
 | `project/analysis` | Research scripts (Ghidra scripts, test runner `autotest-shots.ps1`, ...) |
 | `project/run/tests` | Scripted-controller test inputs |

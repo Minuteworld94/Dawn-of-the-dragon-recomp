@@ -702,14 +702,17 @@ void InsertPieceBefore(uint8_t* base, uint32_t scene, uint32_t p, uint32_t befor
 constexpr uint32_t kDoubleSize = 0x410;
 constexpr uint32_t kText2dSize = 0x748;
 // Setting names, choices and stored values live in spyro_settings.cpp.
-using spyro::kNumSettings;
+// The rows the menu shows: every setting on PC / Linux, three on the Switch (spyro_settings.h);
+// row i = setting i.
+constexpr int kNumSettings = spyro::kMenuRows;
 using spyro::SettingDef;
 // Layout relative to the Gamma row (normalised, y grows UPWARD): first row this far above
 // Gamma, then one row every kSettingStep downwards; arrows pushed this much further out so
 // longer values ("Borderless") fit between them.
 constexpr float kSettingsTop = 0.18f;
-// The rows share the space 8 rows at 0.068 used to fill (down to just above the Return button).
-constexpr float kSettingStep = 0.068f * 7 / (kNumSettings - 1);
+// The rows share the space 8 rows at 0.068 used to fill (down to just above the Return button);
+// a short list (the Switch's 3) keeps the game's own 0.068 spacing.
+constexpr float kSettingStep = kNumSettings > 8 ? 0.068f * 7 / (kNumSettings - 1) : 0.068f;
 constexpr float kArrowGapExtra = 0.16f;  // right arrow this much further right than Gamma's
 // Value text centring (calibrated on screenshots, WORK_LOG 96): the value text is RIGHT-aligned
 // and its right edge sits kTextRightOffset right of the arrows' centre when x = that centre;
@@ -1994,7 +1997,10 @@ void RecompMenuRowEvent(PPCContext& ctx, uint8_t* base, uint32_t row, uint32_t s
     GuestCall(ctx, base, sub_822C2B50, g_recomp.menu, row, 0, 0);
     s_refreshing = false;
   }
-  if (pressed && spyro::IsButtonRow(int(row))) return;  // left / right on a button row: nothing (A opens it)
+  // Left / right on a button row: nothing (A opens it). Only for setting rows: on the Switch the
+  // menu shows the first kMenuRows settings, so Back's row number IS kAchievements - Back did nothing
+  // there before test 12 (WORK_LOG 167).
+  if (pressed && row < kNumSettings && spyro::IsButtonRow(int(row))) return;
   if (pressed && row < kNumSettings) {
     SettingRow& s = g_settings[row];
     s.value = base[s.row + 0x338];
@@ -2144,7 +2150,14 @@ REX_FUNC(sub_822C11E0) {
   }
   // Quit to Desktop plank on the Game Menu / Pause screens: built once per menu object (tried for
   // a while: the pause Options it copies from may load later), placed every frame.
-  for (int k = 0; k < 2; ++k) {
+  // Not on the Switch (the user's choice, WORK_LOG 167): never built, so every other plank hook
+  // (draw, A press, d-pad, destructors - all check q.menu) stays idle.
+#if defined(__SWITCH__)
+  constexpr bool kQuitToDesktop = false;
+#else
+  constexpr bool kQuitToDesktop = true;
+#endif
+  for (int k = 0; k < 2 && kQuitToDesktop; ++k) {
     if (Load32(base, menu) != (k ? kPauseMenuVtable : kMainMenuVtable)) continue;
     QuitPlank& q = g_quit[k];
     static uint32_t s_tries[2] = {0, 0};
@@ -2418,15 +2431,16 @@ REX_FUNC(sub_822C2B50) {
       ExitToDesktop();
       return;
     }
-  // A on the Recomp Settings "Achievements" row: open the achievements list (WORK_LOG 144).
-  if (g_recomp.built && g_recomp.recomp_mode && menu == g_recomp.menu && row == uint32_t(spyro::kAchievements) &&
-      event == 1) {
+  // A on the Recomp Settings "Achievements" row: open the achievements list (WORK_LOG 144). Only
+  // where the menu shows that row (not on the Switch, where row kAchievements would be Back).
+  if (spyro::kAchievements < kNumSettings && g_recomp.built && g_recomp.recomp_mode && menu == g_recomp.menu &&
+      row == uint32_t(spyro::kAchievements) && event == 1) {
     spyro::achievements::OpenList();
     return;
   }
   // A on "Customize controls": the controls screens (spyro_controls.cpp, WORK_LOG 150).
-  if (g_recomp.built && g_recomp.recomp_mode && menu == g_recomp.menu && row == uint32_t(spyro::kControls) &&
-      event == 1) {
+  if (spyro::kControls < kNumSettings && g_recomp.built && g_recomp.recomp_mode && menu == g_recomp.menu &&
+      row == uint32_t(spyro::kControls) && event == 1) {
     spyro::controls::OpenMenu();
     return;
   }
