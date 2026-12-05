@@ -1,13 +1,13 @@
-// SpyroNX test build 13 - phase 3 of the Switch port (WORK_LOG 167): the recompiled game with
+// SpyroNX test build 14 - phase 3 of the Switch port (WORK_LOG 167): the recompiled game with
 // graphics (our plume renderer on deko3d, plume_deko3d.cpp). A text screen only when the game can't
-// start (missing files, too little memory); then the screen belongs to the renderer. The speed is
-// still measured (frame rate, frame times, CPU clock, memory): every 5 s in the log, and in
-// speed_report.txt.
+// start (missing files, too little memory); then the screen belongs to the renderer. The speed is still measured (frame rate, frame times, CPU clock,
+// memory): every 5 s in the log, and in speed_report.txt.
 //
 // Folder on the SD card: sdmc:/switch/SpyroRecomp/ (wherever the .nro is)
-//   SpyroNX.nro          this app
-//   spyro_shaders_nx.bin the game's shaders for the Switch GPU (made on the PC from the game files)
-//   game/                the game's files (default.xex, Data/, ...), copied from the PC
+//   SpyroNX.nro          this app; since test 14 the game's shaders for the Switch GPU are inside it
+//                        (romfs:/spyro_shaders_nx.bin; a spyro_shaders_nx.bin next to it still works)
+//   game/                the game's files (default.xex, Data/, ...): unpacked from the game's .iso on
+//                        the PC by SpyroNX-Setup.exe (project\switch\setup, test 14), or copied
 //   user/                saves etc. (made on the first run)
 //   logs/                reXglue's log (spyronx_N.log); profile.txt (where the game's main thread
 //                        spends its time in the level, test 9)
@@ -174,7 +174,7 @@ void WriteReport(const State& s) {
   std::time_t now = std::time(nullptr);
   char when[64];
   std::strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S", std::localtime(&now));
-  out << "SpyroNX test build 13 (phase 3: graphics) - speed report\n"
+  out << "SpyroNX test build 14 (phase 3: graphics) - speed report\n"
       << "written " << when << ", running " << int(s.run_seconds / 60) << " min " << int(s.run_seconds) % 60
       << " s\n";
   out << "game status: " << (!s.started ? "did not start: " + s.error : s.in_level ? "in the level" : "menus / loading")
@@ -195,7 +195,7 @@ void WriteReport(const State& s) {
 
 void DrawScreen(const State& s) {
   consoleClear();
-  std::printf("SpyroNX test build 13 - Spyro: Dawn of the Dragon on Switch\n");
+  std::printf("SpyroNX test build 14 - Spyro: Dawn of the Dragon on Switch\n");
   std::printf("------------------------------------------------------------------------------\n\n");
   if (!s.started) {
     std::printf("The game did not start:\n  %s\n\nHold Minus + Plus to quit.\n", s.error.c_str());
@@ -223,6 +223,15 @@ void DrawScreen(const State& s) {
   std::printf("  Minus + ZR        : CPU clock 1020 <-> 1785 MHz (not while a sys-clk profile is on)\n");
   std::printf("  Hold Minus + Plus : quit (results in speed_report.txt)\n");
   consoleUpdate(nullptr);
+}
+
+// The shaders: inside the .nro since test 14 (romfs), or a spyro_shaders_nx.bin next to it.
+bool HaveShaderPack(const fs::path& home) {
+  if (FILE* f = std::fopen("romfs:/spyro_shaders_nx.bin", "rb")) {
+    std::fclose(f);
+    return true;
+  }
+  return HasFileNoCase(home, "spyro_shaders_nx.bin");
 }
 
 }  // namespace
@@ -289,6 +298,7 @@ int main(int argc, char** argv) {
   padConfigureInput(1, HidNpadStyleSet_NpadStandard);
   PadState pad;
   padInitializeDefault(&pad);
+  romfsInit();  // the shaders are inside the .nro (test 14); without them HaveShaderPack says so
 
   // Home: the .nro's folder (argv[0] = "sdmc:/switch/.../spyronx.nro"), without the device name.
   if (argc > 0 && argv[0] && std::string(argv[0]).rfind("sdmc:/", 0) == 0)
@@ -312,9 +322,11 @@ int main(int argc, char** argv) {
                      "  from the HOME menu, then pick SpyroNX in the Homebrew Menu.",
                      static_cast<unsigned long long>(total_mb));
   } else if (!HasFileNoCase(home / "game", "default.xex")) {
-    s.error = "no game files: copy the game's folder (default.xex, Data, ...) to\n  " + (home / "game").string();
-  } else if (!HasFileNoCase(home, "spyro_shaders_nx.bin")) {
-    s.error = "no spyro_shaders_nx.bin: copy it from the PC kit folder to\n  " + home.string();
+    s.error = "no game files in\n  " + (home / "game").string() +
+              "\n  On your PC, drop the game's .iso on SpyroNX-Setup.exe and copy what it makes to the SD card.";
+  } else if (!HaveShaderPack(home)) {
+    s.error = "no shaders: this SpyroNX.nro was built without them inside - put spyro_shaders_nx.bin in\n  " +
+              home.string();
   } else {
     switch_app::StartLogging(home / "logs");
     g_logging = true;

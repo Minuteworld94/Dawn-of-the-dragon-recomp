@@ -139,4 +139,22 @@ endif()
 # Every abort leaves its result code in the log first (main_switch.cpp __wrap_diagAbortWithResult).
 # abort() and failed checks too (they printed to the text console only; test 4, WORK_LOG 167).
 target_link_options(spyronx PRIVATE "-Wl,--wrap=diagAbortWithResult" "-Wl,--wrap=abort" "-Wl,--wrap=__assert_func")
-switch_add_nro(spyronx NAME "SpyroNX test 13" AUTHOR "Spyro DotD Recomp" VERSION "0.0.13")
+# Test 14 (WORK_LOG 167): the shader pack goes inside the .nro (its romfs), so a player needs only
+# the .nro and the game's files (unpacked from the ISO on the PC by SpyroNX-Setup.exe,
+# project\switch\setup). The pack is made on the PC from the game's shaders
+# (project\switch\shaders\build_switch_shaders.py) and is never in the repository - like the PC
+# release's pre-translated bin\spyro_shaders.bin.
+set(SPYRONX_SHADER_PACK "${ROOT}/project/run/switch_shaders/spyro_shaders_nx.bin" CACHE FILEPATH
+    "Switch shader pack packed into spyronx.nro")
+if(EXISTS "${SPYRONX_SHADER_PACK}")
+  set(SPYRONX_ROMFS "${CMAKE_CURRENT_BINARY_DIR}/romfs")
+  add_custom_command(OUTPUT "${SPYRONX_ROMFS}/spyro_shaders_nx.bin"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${SPYRONX_ROMFS}"
+    COMMAND "${CMAKE_COMMAND}" -E copy "${SPYRONX_SHADER_PACK}" "${SPYRONX_ROMFS}/spyro_shaders_nx.bin"
+    DEPENDS "${SPYRONX_SHADER_PACK}" VERBATIM)
+  switch_add_nro(spyronx NAME "SpyroNX test 14" AUTHOR "Spyro DotD Recomp" VERSION "0.0.14"
+                 ROMFS "${SPYRONX_ROMFS}" ROMFS_DEPENDS "${SPYRONX_ROMFS}/spyro_shaders_nx.bin")
+else()
+  message(WARNING "No shader pack at ${SPYRONX_SHADER_PACK}: spyronx.nro will need spyro_shaders_nx.bin next to it")
+  switch_add_nro(spyronx NAME "SpyroNX test 14" AUTHOR "Spyro DotD Recomp" VERSION "0.0.14")
+endif()

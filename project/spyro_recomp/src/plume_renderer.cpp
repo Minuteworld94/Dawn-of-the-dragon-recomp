@@ -384,12 +384,20 @@ std::unordered_map<uint64_t, CacheEntry> g_cache;
 // project\switch\shaders\build_switch_shaders.py - header 'SNXS' (u32 magic, version, count,
 // reserved), then 32-byte entries {u64 hash, u32 offset, u32 size, u32 flags, u32 spec mask,
 // 8 reserved}. Kept in CacheEntry as offset -> dxil_offset, size -> dxil_size.
+// Test 14: the one inside the .nro (romfs, made with the build - always matches it) first, else
+// one next to the app (a build without the pack inside).
 void LoadShaderCache() {
-  std::ifstream f("spyro_shaders_nx.bin", std::ios::binary);
+  const char* where = "romfs:/spyro_shaders_nx.bin";
+  std::ifstream f(where, std::ios::binary);
   if (!f) {
-    REXLOG_ERROR("[plume] spyro_shaders_nx.bin not found next to the app - nothing can be drawn");
+    where = "spyro_shaders_nx.bin";
+    f.open(where, std::ios::binary);
+  }
+  if (!f) {
+    REXLOG_ERROR("[plume] spyro_shaders_nx.bin is not in the .nro or next to it - nothing can be drawn");
     return;
   }
+  REXLOG_INFO("[plume] shader pack from {}", where);
   g_cache_file.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
   uint32_t magic = 0, count = 0;
   if (g_cache_file.size() >= 16) {

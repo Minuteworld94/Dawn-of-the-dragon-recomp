@@ -48,17 +48,23 @@ set(NX_NACPTOOL "${DEVKITPRO}/tools/bin/nacptool.exe")
 set(NX_ELF2NRO "${DEVKITPRO}/tools/bin/elf2nro.exe")
 set(NX_DEFAULT_ICON "${NX_ROOT}/default_icon.jpg")
 
+#   [ROMFS <dir> ROMFS_DEPENDS <files...>]: <dir> packed into the .nro as its romfs ("romfs:/" after
+#   romfsInit), rebuilt when one of the files changes (WORK_LOG 167, test 14).
 function(switch_add_nro target)
-  cmake_parse_arguments(PARSE_ARGV 1 NRO "" "NAME;AUTHOR;VERSION;ICON" "")
+  cmake_parse_arguments(PARSE_ARGV 1 NRO "" "NAME;AUTHOR;VERSION;ICON;ROMFS" "ROMFS_DEPENDS")
   if(NOT NRO_ICON)
     set(NRO_ICON "${NX_DEFAULT_ICON}")
   endif()
   set(nacp "${CMAKE_CURRENT_BINARY_DIR}/${target}.nacp")
   set(nro "${CMAKE_CURRENT_BINARY_DIR}/${target}.nro")
+  set(romfs_arg "")
+  if(NRO_ROMFS)
+    set(romfs_arg "--romfsdir=${NRO_ROMFS}")
+  endif()
   add_custom_command(OUTPUT "${nro}"
     COMMAND "${NX_NACPTOOL}" --create "${NRO_NAME}" "${NRO_AUTHOR}" "${NRO_VERSION}" "${nacp}"
-    COMMAND "${NX_ELF2NRO}" "$<TARGET_FILE:${target}>" "${nro}" "--icon=${NRO_ICON}" "--nacp=${nacp}"
-    DEPENDS ${target} "${NRO_ICON}"
+    COMMAND "${NX_ELF2NRO}" "$<TARGET_FILE:${target}>" "${nro}" "--icon=${NRO_ICON}" "--nacp=${nacp}" ${romfs_arg}
+    DEPENDS ${target} "${NRO_ICON}" ${NRO_ROMFS_DEPENDS}
     VERBATIM)
   add_custom_target(${target}_nro ALL DEPENDS "${nro}")
 endfunction()

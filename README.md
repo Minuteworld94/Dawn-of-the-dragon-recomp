@@ -58,11 +58,12 @@ and plume renderer, drawing through deko3d. It plays the game as it came on the 
 - Start it through a game (hold **R** while starting any game, then pick SpyroNX in the Homebrew
   Menu): it needs the full memory, which the album's Homebrew Menu does not have.
 - Recomp Settings shows only VSync, Bloom, Lock-on camera and an FPS counter.
-- **Files** in `/switch/SpyroRecomp/` on the SD card: `spyronx.nro`, your game's files in `game/`,
-  and `spyro_shaders_nx.bin` - the game's shaders converted for the Switch GPU. That file is made
-  on a PC from your own copy of the game (`project/switch/shaders/build_switch_shaders.py`) and is
-  never shared, so for now the Switch port is for people who can build it. See
-  [project/switch/README.md](project/switch/README.md).
+- **Setting it up**: you need your game's Xbox 360 disc image (`.iso`, the USA/Europe disc) and a
+  Windows PC once. Unzip the Switch download, **drop the `.iso` onto `SpyroNX-Setup.exe`** - it
+  checks the disc, unpacks the game and makes an `SD card` folder - then copy the `switch` folder
+  from inside it to the top of your SD card. You end up with `/switch/SpyroRecomp/spyronx.nro` and
+  the game's files in `/switch/SpyroRecomp/game/`. The game's shaders for the Switch GPU are built
+  into `spyronx.nro`. See [project/switch/README.md](project/switch/README.md).
 
 ### Settings
 
@@ -228,7 +229,7 @@ The Linux build is made on Windows with clang + lld against the Steam Runtime 3 
 | `project/launcher` | `SpyroRecomp.exe` / Linux `SpyroRecomp` (`launcher_linux.cpp`, SDL3): game picker, ISO unpacker (XDVDFS), version check |
 | `project/spyro_recomp/src/spyro_platform.*` | What the game needs from the operating system (Windows / Linux) |
 | `TOOLS/linux` | Linux cross-compile toolchain file, sysroot extractor, a small pkg-config |
-| `project/switch` | The Nintendo Switch port: plume's deko3d backend (`plume_deko3d.cpp`), the Switch platform layer, the shader pack builder, SD card copy scripts |
+| `project/switch` | The Nintendo Switch port: plume's deko3d backend (`plume_deko3d.cpp`), the Switch platform layer, the shader pack builder, the PC setup program (`setup/`, SpyroNX-Setup.exe), SD card copy scripts |
 | `TOOLS/switch` | Switch toolchain file (devkitPro with plain CMake + Ninja) |
 | `project/shader_recomp` | SpyroShaderRecomp, a fork of XenosRecomp adapted to this game |
 | `project/analysis` | Research scripts (Ghidra scripts, test runner `autotest-shots.ps1`, ...) |

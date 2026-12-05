@@ -190,7 +190,7 @@ void WriteProfileSet(int set, const char* path) {
   std::sort(stacks.begin(), stacks.end(), [](const StackEntry& a, const StackEntry& b) { return a.count > b.count; });
   FILE* f = std::fopen(path, "w");
   if (!f) return;
-  std::fprintf(f, "SpyroNX game-thread profile (test 13, WORK_LOG 167): samples every 2 ms %s\n",
+  std::fprintf(f, "SpyroNX game-thread profile (test 14, WORK_LOG 167): samples every 2 ms %s\n",
                set == 0 ? "in the level" : "while movies play (outside the level)");
   std::fprintf(f, "samples: %llu at the normal clock, %llu overclocked (over 1100 MHz), %llu failed\n",
                static_cast<unsigned long long>(samples[0]), static_cast<unsigned long long>(samples[1]),

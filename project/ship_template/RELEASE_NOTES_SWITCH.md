@@ -7,8 +7,14 @@ It plays the game as it came on the Xbox 360: 720p, 30 FPS cap, no MSAA, the ori
 - At the stock 1020 MHz CPU: about 20 fps.
 
 ### You need
-- A Switch that runs homebrew (Atmosphere), your own copy of the game (extracted Xbox 360 files), and **`spyro_shaders_nx.bin`**: the game's shaders converted for the Switch GPU. That file is made on a PC from your own copy with `project/switch/shaders/build_switch_shaders.py` and is **not included and never shared**, so for now this is for people who can build the project.
-- Start it through a game (hold **R** while starting any game, then pick SpyroNX in the Homebrew Menu). Install steps are in the `README.txt` in the zip.
+- A Switch that runs homebrew (Atmosphere), your own copy of the game as an Xbox 360 disc image (**.iso**, the USA/Europe disc), and a Windows PC for the one-time setup.
+
+### Setting it up
+1. Unzip the download and **drop your .iso onto `SpyroNX-Setup.exe`**. It checks the disc, unpacks the game and makes an `SD card` folder.
+2. Copy the `switch` folder from inside `SD card` to the top of your Switch's SD card.
+3. Hold **R** while starting any game, then pick SpyroNX in the Homebrew Menu.
+
+The game's shaders for the Switch GPU are built into `spyronx.nro`, so there is nothing else to make or download. More details are in the `README.txt` in the zip.
 
 ### Known issues
 - No sound yet.

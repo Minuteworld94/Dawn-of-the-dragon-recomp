@@ -21,3 +21,14 @@ plain Windows CMake + Ninja through `TOOLS\switch\toolchain-switch.cmake` (no MS
   game), press Y, then `project\switch\send-probe.ps1 [-Ip <the IP the Switch shows>]`.
 - Or copy the `.nro` to the SD card's `switch` folder and start it from the homebrew menu (again
   through a game). Results: on screen and in `sdmc:/switch/SpyroRecomp/probe_result.txt`.
+
+## The game for players (test 14, WORK_LOG 167)
+- The game's shaders for the Switch GPU go inside `spyronx.nro` (its romfs; `game\CMakeLists.txt`
+  packs `project\run\switch_shaders\spyro_shaders_nx.bin`, made by `shaders\build_switch_shaders.py`).
+- `setup\` = **SpyroNX-Setup.exe**, the PC program players drop the game's `.iso` on: it checks
+  default.xex (SHA-256, as the PC launcher does), unpacks the disc (`setup\iso_unpack.cpp`, XDVDFS)
+  into `SD card\switch\SpyroRecomp\game` next to itself and copies `spyronx.nro` beside it. Build:
+  `setup\build-setup.ps1`. Test switch: env `SPYRONX_SETUP_TEST_LOG=<file>` (messages to the file,
+  questions take their default button).
+- Release: `make-ship-switch.ps1` -> `ship\release-switch\` (zip with SpyroNX-Setup.exe,
+  spyronx.nro, README.txt, licenses) and `ship\RELEASE_LINK.txt`.
